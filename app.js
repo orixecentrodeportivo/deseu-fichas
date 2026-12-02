@@ -1199,7 +1199,7 @@ async function pantallaCopias() {
     <section class="tarjeta"><h2>Envío automático de presupuestos por correo</h2>
       <p>Se envían desde la cuenta de Google del centro con un pequeño programa (Google Apps Script). Instrucciones en <code>docs/correo-presupuestos.md</code>. Solo salen el nombre, el correo y el presupuesto; nunca datos de salud. Sin configurar, el botón abre el correo con todo escrito.</p>
       <div class="rejilla"><label class="campo"><span>Dirección del programa (termina en /exec)</span><input type="text" id="cs" value="${esc(cs)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
-      <label class="campo"><span>Clave secreta</span><input type="password" id="ct" value="${esc(ct)}"></label></div>
+      <label class="campo"><span>Clave secreta (la CLAVE del programa de Google)</span><input type="text" id="ct" value="${esc(ct)}" autocapitalize="off" autocorrect="off" spellcheck="false"></label></div>
       <label class="check"><input type="checkbox" id="ea" ${ea ? 'checked' : ''}> Enviar solo al guardar un presupuesto nuevo</label>
       <button class="btn" data-a="guardar-correo">Guardar</button></section>
     <section class="tarjeta"><h2>Importar clientas de Bookitit</h2>
@@ -1229,7 +1229,7 @@ async function pantallaCopias() {
     const a = t.dataset.a;
     if (['inicio', 'bloquear', 'mejora', 'tarifas'].includes(a)) return acciones(a);
     if (a === 'guardar-correo') {
-      await DB.fijar('correoScript', document.getElementById('cs').value.trim()); await DB.fijar('correoToken', document.getElementById('ct').value);
+      await DB.fijar('correoScript', document.getElementById('cs').value.trim()); await DB.fijar('correoToken', document.getElementById('ct').value.trim());
       await DB.fijar('envioAuto', document.getElementById('ea').checked); return avisar('Envío de correo guardado');
     }
     if (a === 'leer-csv') {
@@ -1883,7 +1883,8 @@ async function descargarCitas() {
   const url = await DB.ajuste('correoScript'), token = await DB.ajuste('correoToken');
   if (!url) throw new Error('Falta configurar el programa de Google en Ajustes');
   const r = await fetch(url, { method: 'POST', body: JSON.stringify({ token, accion: 'citas' }) });
-  const j = await r.json(); if (!j.ok) throw new Error(j.error || 'No se pudo leer Bookitit');
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error === 'clave' ? 'La «Clave secreta» de Ajustes no es igual que la CLAVE del programa de Google (revisa mayúsculas y espacios)' : (j.error || 'No se pudo leer Bookitit'));
   await DB.fijar('citasBookitit', { fecha: j.fecha, citas: j.citas || [] });
   return j;
 }
