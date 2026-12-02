@@ -1841,6 +1841,7 @@ async function pantallaRecordatorios() {
       <button class="btn peligro" data-rec="desc" data-k="${esc(r.clave)}">Descartar</button></div></li>`;
   const ya = lista.filter(r => r.vence <= h), pronto = lista.filter(r => r.vence > h && r.vence <= en14), luego = lista.filter(r => r.vence > en14);
   const CIT = await estadoCitas();
+  const y0 = scrollY;
   pintar(`${barra('Recordatorios', 'inicio')}<main>
     ${seccionCitas(CIT)}
     <h2 style="margin:22px 0 10px">Pedir cita <em class="cur">(tratamientos)</em></h2>
@@ -1849,9 +1850,11 @@ async function pantallaRecordatorios() {
     <section class="tarjeta"><details><summary><b>Más adelante (${luego.length})</b></summary>${luego.length ? `<ul class="lista-recor">${luego.map(item).join('')}</ul>` : ''}</details></section>
     <p style="color:var(--suave);font-size:.9rem">Los recordatorios salen solos de las sesiones guardadas y de los bonos aceptados. Solo se escribe a quien dio permiso en el consentimiento${sinPermiso ? ` (${sinPermiso} clienta${sinPermiso > 1 ? 's' : ''} sin permiso)` : ''}. Los mensajes no mencionan nada de salud.</p>
   </main>`);
+  if (S.pantalla === 'recordatorios') scrollTo(0, y0); S.pantalla = 'recordatorios';
+  $app.onchange = e => { const k = e.target.dataset?.selcita; if (!k) return; S.selCitas ||= new Set(); e.target.checked ? S.selCitas.add(k) : S.selCitas.delete(k); const y = scrollY; pantallaRecordatorios().then(() => scrollTo(0, y)); };
   $app.onclick = async e => {
     const t = e.target.closest('button'); if (!t) return;
-    if (t.dataset.cita || t.dataset.a === 'actualizar-citas' || t.dataset.agcita) return accionCitas(t, CIT);
+    if (t.dataset.cita || t.dataset.agcita || ['actualizar-citas', 'citas-todas', 'citas-enviar', 'citas-saltar', 'citas-parar'].includes(t.dataset.a)) return accionCitas(t, CIT);
     if (t.dataset.a) return acciones(t.dataset.a);
     const r = lista.find(x => x.clave === t.dataset.k); if (!r) return;
     const est = (await DB.ajuste('recordatorios')) || {};
@@ -1917,6 +1920,16 @@ function mensajeCita(a) {
   if (a.d === 7) return `Hola, ${n} 👋 Te recordamos que ${cuando} tienes cita en De Seu${sv}. ¡Te esperamos!`;
   return `Hola, ${n} 👋 ${a.falta <= 1 ? 'Mañana' : `El ${diaLargo(a.fecha)}`}, a las ${a.hora}, te esperamos en De Seu${sv}. ¿Nos confirmas que vienes? Si te surge algo, avísanos cuanto antes. Rúa do Grove 2, Coia.`;
 }
+// Envío de varios: WhatsApp solo deja abrir un chat por toque, así que se envían en cadena: un toque por clienta, sin buscar nada.
+function colaHtml(avisos) {
+  const cola = (S.colaCitas || []).filter(k => avisos.some(a => a.clave === k));
+  if (!cola.length) return '';
+  const a = avisos.find(x => x.clave === cola[0]), total = S.colaTotal || cola.length, n = total - cola.length + 1;
+  return `<div class="nota" style="background:#FFF4F2;border-color:var(--coral)"><b>Enviando avisos · ${n} de ${total}</b><br>
+    <span class="det">Pulsa el botón, envía en WhatsApp y vuelve a la app: aparecerá la siguiente.</span>
+    <div class="fila" style="margin-top:10px"><button class="btn coral grande" data-cita="wa" data-k="${esc(a.clave)}" data-cola="1">Abrir WhatsApp de ${esc((a.ficha?.nombre || a.nombre).split(' ')[0])}</button>
+      <button class="btn sec" data-a="citas-saltar">Saltar</button><button class="btn sec" data-a="citas-parar">Parar</button></div></div>`;
+}
 function seccionCitas(CIT) {
   const { cache, error, avisos, agendas } = CIT, etq = { 15: '15 días · confirmar', 7: '7 días', 1: 'Mañana' };
   const todasAg = cache ? [...new Map(cache.citas.filter(c => c.agendaId).map(c => [c.agendaId, c.agenda])).entries()] : [];
@@ -1924,7 +1937,12 @@ function seccionCitas(CIT) {
       <button class="btn sec" data-a="actualizar-citas">Actualizar citas</button></div>
     <p class="det">${cache ? `Citas leídas de Bookitit el ${new Date(cache.fecha).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Aún no se han leído las citas de Bookitit.'}
       ${error ? `<b style="color:var(--profundo)">${esc(error)}</b>` : ''}</p>
-    ${avisos.length ? `<ul class="lista-recor">${avisos.map(a => `<li class="recor"><div style="flex:1"><b>${esc(a.ficha ? a.ficha.nombre + ' ' + a.ficha.apellidos : a.nombre)}</b>
+    ${colaHtml(avisos)}
+    ${avisos.length ? `<div class="fila" style="margin:6px 0 4px">
+        <button class="btn sec" data-a="citas-todas">${avisos.filter(a => a.tel).every(a => S.selCitas?.has(a.clave)) ? 'Quitar selección' : 'Seleccionar todas'}</button>
+        <span class="espacio"></span>
+        ${S.selCitas?.size ? `<button class="btn coral" data-a="citas-enviar">Enviar ${S.selCitas.size} por WhatsApp</button>` : '<span class="det">Marca las que quieras enviar, o usa el botón de cada una.</span>'}</div>
+      <ul class="lista-recor">${avisos.map(a => `<li class="recor">${a.tel ? `<label class="check" style="min-height:0"><input type="checkbox" data-selcita="${esc(a.clave)}" ${S.selCitas?.has(a.clave) ? 'checked' : ''}></label>` : ''}<div style="flex:1"><b>${esc(a.ficha ? a.ficha.nombre + ' ' + a.ficha.apellidos : a.nombre)}</b>
         <span class="etiqueta">${etq[a.d]}</span><br><span class="det">${esc(diaLargo(a.fecha))} · ${esc(a.hora)}${a.servicio ? ' · ' + esc(a.servicio) : ''}${a.agenda ? ' · ' + esc(a.agenda) : ''}${a.ficha ? '' : ' · sin ficha en la app'}</span></div>
       <div class="botones">${a.tel ? `<button class="btn" data-cita="wa" data-k="${esc(a.clave)}">WhatsApp</button>` : '<span class="det">Sin móvil: llamar</span>'}
         <button class="btn sec" data-cita="hecho" data-k="${esc(a.clave)}">Hecho</button></div></li>`).join('')}</ul>`
@@ -1935,6 +1953,14 @@ function seccionCitas(CIT) {
   </section>`;
 }
 async function accionCitas(t, CIT) {
+  S.selCitas ||= new Set();
+  if (t.dataset.a === 'citas-todas') {
+    const con = CIT.avisos.filter(a => a.tel).map(a => a.clave);
+    S.selCitas = con.every(k => S.selCitas.has(k)) ? new Set() : new Set(con); return pantallaRecordatorios();
+  }
+  if (t.dataset.a === 'citas-enviar') { S.colaCitas = CIT.avisos.filter(a => S.selCitas.has(a.clave)).map(a => a.clave); S.colaTotal = S.colaCitas.length; S.selCitas = new Set(); return pantallaRecordatorios(); }
+  if (t.dataset.a === 'citas-saltar') { S.colaCitas.shift(); return pantallaRecordatorios(); }
+  if (t.dataset.a === 'citas-parar') { S.colaCitas = []; return pantallaRecordatorios(); }
   if (t.dataset.a === 'actualizar-citas') {
     t.disabled = true; t.textContent = 'Leyendo Bookitit…';
     try { await descargarCitas(); avisar('Citas actualizadas'); } catch (e) { avisar(e.message); }
@@ -1945,6 +1971,8 @@ async function accionCitas(t, CIT) {
     i >= 0 ? l.splice(i, 1) : l.push(t.dataset.agcita); await DB.fijar('agendasCitas', l); return pantallaRecordatorios();
   }
   const a = CIT.avisos.find(x => x.clave === t.dataset.k); if (!a) return;
+  if (S.colaCitas?.length) S.colaCitas = S.colaCitas.filter(k => k !== a.clave);
+  S.selCitas.delete(a.clave);
   if (t.dataset.cita === 'wa') window.open(`https://wa.me/${a.tel.length === 9 ? '34' + a.tel : a.tel}?text=${encodeURIComponent(mensajeCita(a))}`, '_blank');
   const env = (await DB.ajuste('avisosCitas')) || {};
   env[a.clave] = { fecha: new Date().toISOString(), via: t.dataset.cita === 'wa' ? 'WhatsApp' : 'otro' };
