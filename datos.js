@@ -8,7 +8,7 @@ const CIRC = ['preso', 'madero', 'masaje', 'rf_corporal'], OJOS = ['pestanas', '
 const TODOS = '*';
 
 window.DATOS = {
-  version: '0.7.7',
+  version: '0.7.8',
   profesionalPorDefecto: 'Andrea',             // sale ya escrito en la revisión del cuestionario (se puede cambiar)
   centros: {
     deseu: {
@@ -69,7 +69,7 @@ window.DATOS = {
   // ---------- Tarifa (hoja de precios de De Seu, 22-nov-2026; cosmética de la hoja de mayo 2026) ----------
   // Editable desde Ajustes → Tarifa. sesiones: nº de sesiones del bono (sirve para los recordatorios).
   // Las ofertas de anuncios (p. ej. «Plan Firmeza») las lleva André: se añaden como línea libre.
-  tarifaVersion: '2026-11-22c',
+  tarifaVersion: '2026-12-02',
   tarifas: [
     ...[['Ingle completa', 20], ['Perianal', 10], ['Axilas', 15], ['Media pierna', 25], ['Pierna completa', 40], ['Tórax', 30],
       ['Espalda', 30], ['Hombros', 15], ['Glúteos', 20], ['Brazo entero', 25], ['Medio brazo', 20], ['Abdomen', 20], ['Pecho', 20],
@@ -107,6 +107,16 @@ window.DATOS = {
     { id: 'madero_60_5', s: 'madero', g: 'Maderoterapia', n: 'Maderoterapia 1 hora · bono 5 sesiones', p: 220, sesiones: 5 },
     { id: 'madero_30_5', s: 'madero', g: 'Maderoterapia', n: 'Maderoterapia 30 minutos · bono 5 sesiones', p: 150, sesiones: 5 },
     { id: 'preso_1', s: 'preso', g: 'Masajes', n: 'Presoterapia 30 minutos', p: 20 },   // Adrián, 22-nov
+    // Mantenimiento tras el Plan Firmeza (ficha de venta del 2-dic-2026). Primera sesión: 4 semanas después de la sesión 4 del Plan.
+    // pauta: días desde la sesión anterior hasta cada sesión del bono (la 1.ª se cuenta desde la sesión 4 del Plan Firmeza).
+    // revision: en qué sesión del bono toca la revisión con luz de Wood y la foto (10 min más ese día).
+    { id: 'mant_mantener', s: 'rf_facial', g: 'Mantenimiento tras el Plan Firmeza', n: 'Bono Mantener · 6 sesiones de radiofrecuencia facial (30 min + crema final) en 12 meses', p: 195, sesiones: 6,
+      pauta: [28, 28, 56, 56, 56, 56], revision: 4, pagos: 'o en 2 pagos de 97,50 € (al empezar y en la sesión 3)' },
+    { id: 'mant_seguir', s: 'rf_facial', g: 'Mantenimiento tras el Plan Firmeza', n: 'Bono Seguir Mejorando · 12 sesiones de radiofrecuencia facial (30 min + crema final) en 12 meses', p: 360, sesiones: 12,
+      pauta: [28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30], revision: 4, pagos: 'o en 2 pagos de 180 € (al empezar y en la sesión 6)', dtoCosmetica: 10 },
+    { id: 'mant_suelta', s: 'rf_facial', g: 'Mantenimiento tras el Plan Firmeza', n: 'Sesión suelta de mantenimiento (radiofrecuencia facial 30 min + crema final)', p: 40 },
+    { id: 'mant_cambio_higiene', s: 'higiene', g: 'Mantenimiento tras el Plan Firmeza', n: 'Cambiar una sesión del bono por higiene facial + 15 min de diatermia (suplemento)', p: 17.5 },
+    { id: 'regalo_firmeza', s: null, g: 'Mantenimiento tras el Plan Firmeza', n: 'Tarjeta regalo Plan Firmeza (mientras dure la oferta)', p: 129 },
     // Cosmética Amai Hana (amai-hana.com, revisado el 22-nov-2026). Precio del centro donde ya existía (hoja de mayo); el resto, PVP de la web.
     // cos: datos para la «rutina en casa». citrico = lleva bergamota u otros cítricos (la marca avisa de fotosensibilidad en el Citrus Shot).
     { id: 'cos_spf50', s: null, g: 'Cosmética Amai Hana', n: 'Pantalla solar Pearl Cream SPF50 (filtro mineral) 150 ml', p: 37, cos: { para: ['laser', 'rf_facial', 'higiene', 'hidratacion'], clave: true } },
@@ -151,6 +161,14 @@ window.DATOS = {
     bonos: ['rf_fb_4', 'rf_fb_8', 'rf_fp_4', 'rf_fp_8'],
     diasTrasBono: 30,                            // sigue valiendo hasta 30 días después de la última sesión del bono
     motivo: 'Precio especial por tu bono facial'
+  },
+  // Condiciones de los bonos de mantenimiento (salen en el presupuesto en PDF cuando lleva uno de estos bonos).
+  condicionesBono: {
+    bonos: ['mant_mantener', 'mant_seguir'],
+    texto: ['Sin cuotas ni domiciliaciones: pago en el centro, de una vez o en 2 pagos (el primero al empezar y el segundo a mitad del bono).',
+      'Válido 12 meses desde la compra. Personal e intransferible.',
+      'El importe de las sesiones no usadas no se devuelve, salvo contraindicación médica.',
+      'Cambio de cita con 24 h de aviso; sin aviso, la sesión se da por hecha.']
   },
 
   // ---------- Ventanas del láser alquilado (plan/calendario-campanas.md) ----------

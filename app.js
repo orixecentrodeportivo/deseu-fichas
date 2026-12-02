@@ -598,7 +598,8 @@ async function nuevaSesion(servicio) {
     .filter(l => l.servicio === servicio && (l.sesiones || 1) > 1).sort((a, b) => b.desde.localeCompare(a.desde));
   let bono = null;
   if (bonos.length) { const bb = bonos[0], hechas = previas.filter(x => x.fecha >= bb.desde && x.datos.parcheo !== 'si').length;
-    bono = { nombre: bb.concepto, total: (bb.sesiones || 1) * (+bb.cant || 1), num: hechas + 1 }; }
+    const tt = tarifa(bb.tarifaId);
+    bono = { nombre: bb.concepto, total: (bb.sesiones || 1) * (+bb.cant || 1), num: hechas + 1, pauta: bb.pauta || tt?.pauta, revision: bb.revision || tt?.revision }; }
   S.sesion = { id: DB.id(), clientaId: c.id, servicio, grupo, fecha: new Date().toISOString(), n: previas.length + 1, bono, datos, copiada: !!ultima, nueva: true };
   pantallaFicha();
 }
@@ -614,6 +615,8 @@ function campoSesion(f, d) {
   return `<label class="campo"><span>${esc(f.t)}</span><input type="text" ${f.tipo === 'num' ? 'inputmode="decimal"' : ''} data-sf="${f.id}" value="${esc(v)}"></label>`;
 }
 function proximaSesion(s) {
+  // Bonos de mantenimiento: la próxima sesión sigue su pauta (±7 días).
+  if (s.bono?.pauta) { if (s.bono.num >= s.bono.total) return null; const g = s.bono.pauta[s.bono.num] || s.bono.pauta.at(-1); return [masDias(s.fecha, g - 7), masDias(s.fecha, g + 7)]; }
   if (s.grupo === 'laser') { const r = D.zonasLaser[s.datos.zona]; return r ? [masDias(s.fecha, r[0]), masDias(s.fecha, r[1])] : null; }
   const r = D.servicios[s.servicio].intervalo; return r ? [masDias(s.fecha, r[0]), masDias(s.fecha, r[1])] : null;
 }
@@ -637,6 +640,8 @@ function vistaSesion(c, s) {
     ${t.nivel === 'ambar' && s.nueva ? `<label class="check"><input type="checkbox" id="autorizacion" ${s.autorizacion ? 'checked' : ''}> Plazo cumplido o autorización médica aportada</label>
       <input type="text" id="autorizacion_nota" placeholder="Qué documento o qué fecha" value="${esc(s.autorizacionNota)}">` : ''}
     ${!s.nueva && s.autorizacion ? `<p>Autorización / plazo: ${esc(s.autorizacionNota || 'sí')}</p>` : ''}
+    ${s.nueva && s.bono?.revision === s.bono?.num ? '<div class="nota"><b>Hoy toca la revisión del bono:</b> luz de Wood y foto (10 minutos más). Haz la serie de fotos en la pestaña Fotos.</div>' : ''}
+    ${s.nueva && s.bono?.pauta && s.bono.num === s.bono.total ? '<div class="nota"><b>Última sesión del bono:</b> proponer renovarlo o un refuerzo de 4 sesiones semanales.</div>' : ''}
     ${s.datos.cambios === 'si' && s.nueva ? '<div class="nota">Hay cambios: <button class="btn sec" data-a="ir-cuestionario">Revisar el cuestionario</button></div>' : ''}
     <fieldset ${s.nueva ? '' : 'disabled'} class="campos">${campos.map(f => campoSesion(f, s.datos)).join('')}</fieldset>
     ${prox ? `<p><b>Próxima sesión:</b> entre ${fecha(prox[0])} y ${fecha(prox[1])}.</p>` : ''}
@@ -950,7 +955,8 @@ async function pdfPresupuesto(c, p) {
     const lineas = doc.splitTextToSize(l.concepto + (+l.dto ? `  (-${l.dto} %)` : ''), colU - M - 20);
     if (y + lineas.length * 5 > ALTO - 50) { doc.addPage(); y = 25; }
     f(10.5, false); doc.text(lineas, M + 2, y); doc.text(String(+l.cant || 1), colU, y, { align: 'right' }); doc.text(euros(imp), colI - 2, y, { align: 'right' });
-    y += lineas.length * 5 + 2; doc.setDrawColor(228, 232, 239); doc.setLineWidth(0.2); doc.line(M, y - 3, M + W, y - 3);
+    y += lineas.length * 5 + 2;
+    if (l.pagos) { f(9, false, SUAVE); doc.text(l.pagos.charAt(0).toUpperCase() + l.pagos.slice(1), M + 2, y - 1); y += 4.5; } doc.setDrawColor(228, 232, 239); doc.setLineWidth(0.2); doc.line(M, y - 3, M + W, y - 3);
   }
   y += 2;
   const fila = (t, v, o = {}) => { f(o.size || 10.5, o.bold, o.color || MARINO); doc.text(t, colU - 25, y, { align: 'right' }); doc.text(v, colI - 2, y, { align: 'right' }); y += o.size ? 8 : 6; };
@@ -959,7 +965,13 @@ async function pdfPresupuesto(c, p) {
   if (k.dtoGlobal) fila(`Descuento${p.dto.tipo === '%' ? ' ' + p.dto.valor + ' %' : ''}`, '- ' + euros(k.dtoGlobal), { color: PROFUNDO });
   doc.setDrawColor(...MARINO); doc.setLineWidth(0.5); doc.line(colU - 60, y - 2, M + W, y - 2); y += 4;
   fila('TOTAL (IVA incluido)', euros(k.total), { size: 13, bold: true });
-  if (p.lineas.some(l => l.motivoDto)) { f(9.5, false, PROFUNDO); doc.text(`${D.cosmeticaBono.motivo}: -${D.cosmeticaBono.pct} % en cosmética Amai Hana.`, M, y); y += 7; }
+  const lDto = p.lineas.find(l => l.motivoDto);
+  if (lDto) { f(9.5, false, PROFUNDO); doc.text(`${D.cosmeticaBono.motivo}: -${lDto.dto} % en cosmética Amai Hana.`, M, y); y += 7; }
+  if (p.lineas.some(l => D.condicionesBono.bonos.includes(l.tarifaId))) {
+    y += 2; f(10, true); doc.text('Condiciones del bono', M, y); y += 5; f(9, false, SUAVE);
+    for (const t of D.condicionesBono.texto) { const n = doc.splitTextToSize('· ' + t, W - 4); doc.text(n, M + 2, y); y += n.length * 4.2 + 0.8; }
+    y += 2;
+  }
   if (p.notas) { y += 3; f(10.5, false); const n = doc.splitTextToSize(p.notas, W - 8); doc.setFillColor(255, 251, 250); doc.rect(M, y - 5, W, n.length * 5 + 5, 'F'); doc.text(n, M + 4, y); y += n.length * 5 + 6; }
   y += 6; f(12, false, PROFUNDO); doc.text('Valoramos. Planificamos. Y lo compruebas tú.', M, y);
   f(8.5, false, SUAVE);
@@ -1532,20 +1544,24 @@ function salirModoClienta() {
 
 // ---------- Cosmética con el bono facial ----------
 const esCosmetica = l => String(l.tarifaId || '').startsWith('cos_');
+// % de descuento en cosmética que da cada bono facial (bonos de 4 y 8: 15 %; Seguir Mejorando: 10 %; Mantener: nada).
+const pctCosmetica = id => D.cosmeticaBono.bonos.includes(id) ? D.cosmeticaBono.pct : (tarifa(id)?.dtoCosmetica || 0);
+// Devuelve el % de descuento en cosmética que tiene ahora la clienta (0 si ninguno).
 async function bonoFacialActivo(c, p) {
   const CB = D.cosmeticaBono;
-  if (p && p.lineas.some(l => CB.bonos.includes(l.tarifaId))) return true;
-  const aceptados = (await DB.presupuestosDe(c.id)).filter(x => x.estado === 'aceptado' && x.lineas.some(l => CB.bonos.includes(l.tarifaId)));
-  if (!aceptados.length) return false;
+  const enEste = Math.max(0, ...(p ? p.lineas.map(l => pctCosmetica(l.tarifaId)) : []));
+  if (enEste) return enEste;
+  const aceptados = (await DB.presupuestosDe(c.id)).filter(x => x.estado === 'aceptado' && x.lineas.some(l => pctCosmetica(l.tarifaId)));
+  if (!aceptados.length) return 0;
+  const lineas = aceptados.flatMap(x => x.lineas).filter(l => pctCosmetica(l.tarifaId));
   const desde = aceptados.map(x => x.actualizado || x.fecha).sort()[0];
-  const total = aceptados.flatMap(x => x.lineas).filter(l => CB.bonos.includes(l.tarifaId)).reduce((a, l) => a + (l.sesiones || 1) * (+l.cant || 1), 0);
+  const total = lineas.reduce((a, l) => a + (l.sesiones || 1) * (+l.cant || 1), 0), pct = Math.max(...lineas.map(l => pctCosmetica(l.tarifaId)));
   const ses = (await DB.sesionesDe(c.id)).filter(s => s.servicio === 'rf_facial' && s.fecha >= desde).sort((a, b) => a.fecha.localeCompare(b.fecha));
-  if (ses.length < total) return true;
-  return masDias(ses.at(-1).fecha, CB.diasTrasBono) >= new Date().toISOString();
+  if (ses.length < total) return pct;
+  return masDias(ses.at(-1).fecha, CB.diasTrasBono) >= new Date().toISOString() ? pct : 0;
 }
-function aplicarDtoCosmetica(p) {
-  const CB = D.cosmeticaBono;
-  for (const l of p.lineas) if (esCosmetica(l) && !+l.dto) { l.dto = CB.pct; l.motivoDto = CB.motivo; }
+function aplicarDtoCosmetica(p, pct) {
+  for (const l of p.lineas) if (esCosmetica(l) && !+l.dto) { l.dto = pct; l.motivoDto = D.cosmeticaBono.motivo; }
 }
 function rutinaSugerida(c, p) {
   const sel = serviciosElegidos(c), laser = sel.includes('laser'), ya = new Set(p.lineas.map(l => l.tarifaId));
@@ -1553,7 +1569,7 @@ function rutinaSugerida(c, p) {
     .sort((a, b) => (b.cos.clave ? 1 : 0) - (a.cos.clave ? 1 : 0));
   if (!lista.length) return '';
   return `<div class="rutina"><h3>Rutina en casa sugerida <em class="cur">(Amai Hana)</em></h3>
-    <p class="det">Según lo que le interesa. ${S.bonoActivo ? `<b>Con bono facial: −${D.cosmeticaBono.pct} % en cosmética.</b>` : `Si compra un bono facial, la cosmética tiene −${D.cosmeticaBono.pct} %.`} Recomendar solo lo que encaje con su piel.</p>
+    <p class="det">Según lo que le interesa. ${S.bonoActivo ? `<b>Con su bono facial: −${S.bonoActivo} % en cosmética.</b>` : `Con un bono facial de 4 u 8 sesiones, la cosmética tiene −${D.cosmeticaBono.pct} % (con Seguir Mejorando, −10 %).`} Recomendar solo lo que encaje con su piel.</p>
     <div class="opciones">${lista.slice(0, 8).map(t => `<button type="button" data-addtar="${t.id}" title="${esc(t.n)}">+ ${esc(t.n.replace(/ \d+ ml.*$/, ''))} · ${euros(t.p)}${laser && t.cos.citrico ? ' ⚠' : ''}</button>`).join('')}</div>
     ${laser && lista.some(t => t.cos.citrico) ? '<p class="det">⚠ Lleva cítricos (bergamota): no usar en las zonas de láser 4 semanas antes ni después de cada sesión.</p>' : ''}</div>`;
 }
@@ -1646,7 +1662,9 @@ function htmlPresupuesto(c, p, logoSrc = 'icons/logo.png') {
       ${k.dtoGlobal ? fila('Descuento' + (p.dto.tipo === '%' ? ` ${esc(p.dto.valor)} %` : ''), '− ' + euros(k.dtoGlobal), 'color:#B23A48') : ''}
       ${fila('<b>Total (IVA incluido)</b>', `<b style="font-size:18px">${euros(k.total)}</b>`, 'border-bottom:0')}
     </table>
-    ${p.lineas.some(l => l.motivoDto) ? `<p style="font-size:14px;color:#B23A48">${esc(D.cosmeticaBono.motivo)}: −${D.cosmeticaBono.pct} % en cosmética Amai Hana.</p>` : ''}
+    ${p.lineas.filter(l => l.pagos).map(l => `<p style="font-size:14px;color:#5A6680">${esc(l.concepto.split(' · ')[0])}: ${esc(l.pagos)}.</p>`).join('')}
+    ${p.lineas.find(l => l.motivoDto) ? `<p style="font-size:14px;color:#B23A48">${esc(D.cosmeticaBono.motivo)}: −${p.lineas.find(l => l.motivoDto).dto} % en cosmética Amai Hana.</p>` : ''}
+    ${p.lineas.some(l => D.condicionesBono.bonos.includes(l.tarifaId)) ? `<p style="font-size:13px;color:#5A6680;line-height:1.5"><b>Condiciones del bono:</b><br>${D.condicionesBono.texto.map(esc).join('<br>')}</p>` : ''}
     ${p.notas ? `<p style="font-size:15px;line-height:1.5;background:#FFFBFA;padding:12px 14px;border-radius:8px">${esc(p.notas).replace(/\n/g, '<br>')}</p>` : ''}
     <p style="font-size:15px;line-height:1.5">Valoramos. Planificamos. Y lo compruebas tú.</p>
     <p style="font-size:13px;color:#5A6680;line-height:1.5">${esc(C.nombre)} ${esc(C.sub)} · ${esc(C.direccion)}${C.whatsapp ? ` · WhatsApp +${C.whatsapp.slice(0, 2)} ${C.whatsapp.slice(2)}` : ''}<br>
@@ -1688,9 +1706,10 @@ async function reintentarEnvios() {
   return n;
 }
 async function anadirLinea(c, p, tt) {
-  p.lineas.push({ tarifaId: tt.id, concepto: tt.n, cant: 1, precio: tt.p, precioTarifa: tt.p, dto: 0, sesiones: tt.sesiones || 1, servicio: tt.s, zona: tt.zona });
+  p.lineas.push({ tarifaId: tt.id, concepto: tt.n, cant: 1, precio: tt.p, precioTarifa: tt.p, dto: 0, sesiones: tt.sesiones || 1, servicio: tt.s, zona: tt.zona,
+    ...(tt.pauta ? { pauta: tt.pauta, revision: tt.revision } : {}), ...(tt.pagos ? { pagos: tt.pagos } : {}) });
   S.bonoActivo = await bonoFacialActivo(c, p);
-  if (S.bonoActivo) aplicarDtoCosmetica(p);
+  if (S.bonoActivo) aplicarDtoCosmetica(p, S.bonoActivo);
   p.cambiado = true; const y = scrollY; await pantallaFicha(); scrollTo(0, y);
 }
 async function accionPresupuesto(a, t) {
@@ -1748,12 +1767,17 @@ async function calcularRecordatorios() {
     for (const [k, lista] of Object.entries(grupos)) {
       const servicio = k.split('|')[0], zona = k.split('|')[1] || '', R = D.recordatorios[servicio]; if (!R) continue;
       const ult = lista.at(-1);
-      const tanda = lista.filter(s => new Date(ult.fecha) - new Date(s.fecha) <= 200 * 864e5 && s.datos.parcheo !== 'si').length;
-      // Si aceptó un bono de ese servicio, la tanda es la del bono.
-      const bono = Math.max(0, ...presus.filter(p => p.clientaId === c.id && p.estado === 'aceptado').flatMap(p => p.lineas).filter(l => l.servicio === servicio).map(l => (l.sesiones || 1) * (+l.cant || 1)));
-      const curso = bono > 1 ? bono : R.curso;
+      // Si aceptó un bono de ese servicio, la tanda es la del bono y se cuenta desde que lo aceptó.
+      const bb = presus.filter(p => p.clientaId === c.id && p.estado === 'aceptado').flatMap(p => p.lineas.map(l => ({ ...l, desde: p.actualizado || p.fecha })))
+        .filter(l => l.servicio === servicio && (l.sesiones || 1) > 1).sort((a, b) => b.desde.localeCompare(a.desde))[0];
+      const tanda = lista.filter(s => (bb ? s.fecha >= bb.desde : new Date(ult.fecha) - new Date(s.fecha) <= 200 * 864e5) && s.datos.parcheo !== 'si').length;
+      const curso = bb ? (bb.sesiones || 1) * (+bb.cant || 1) : R.curso, pauta = bb && (bb.pauta || tarifa(bb.tarifaId)?.pauta);
       let tipo, vence, texto;
-      if (curso && tanda < curso) {
+      if (bb && tanda === 0) {
+        tipo = 'seguir'; const g = pauta ? pauta[0] : (R.retomar || 21);
+        vence = masDias(ult.fecha, g);
+        texto = `Tiene aceptado «${bb.concepto.split(' · ')[0]}» y aún no ha empezado. La primera sesión toca hacia el ${fecha(vence)}.`;
+      } else if (curso && tanda < curso) {
         tipo = 'seguir';
         vence = ult.proxima ? ult.proxima[servicio === 'laser' ? 0 : 1] : masDias(ult.fecha, R.retomar || 21);
         texto = `Lleva ${tanda} de ${curso} sesiones. La siguiente tocaba ${ult.proxima ? 'entre ' + fecha(ult.proxima[0]) + ' y ' + fecha(ult.proxima[1]) : 'hacia el ' + fecha(vence)}.`;
