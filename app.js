@@ -221,7 +221,7 @@ async function pantallaInicio(filtro = '') {
       <button class="btn coral grande" data-a="nueva-clienta">+ Nueva · la rellena la clienta</button>
       <button class="btn sec" data-a="nueva">+ Nueva (profesional)</button>
     </div>
-    <div class="fila" style="margin-bottom:16px"><button class="btn sec" data-a="promociones">Promociones</button><button class="btn sec con-burbuja" data-a="recordatorios">Recordatorios${nRec ? `<span class="burbuja">${nRec}</span><span class="vh"> para hoy</span>` : ''}</button></div>
+    <div class="fila" style="margin-bottom:16px"><button class="btn sec" data-a="promociones">Promociones</button><button class="btn sec" data-a="copias">⚙️ Ajustes</button><button class="btn sec con-burbuja" data-a="recordatorios">Recordatorios${nRec ? `<span class="burbuja">${nRec}</span><span class="vh"> para hoy</span>` : ''}</button></div>
     ${lista.length ? `<ul class="lista">${lista.map(c => {
       const st = estadoFicha(c), p = peor(triaje(c));
       return `<li><button data-id="${c.id}"><span class="ini">${esc((c.nombre || '?')[0].toUpperCase())}</span>
