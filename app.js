@@ -1820,7 +1820,12 @@ function mensajeRecordatorio(r) {
   if (r.tipo === 'seguir') return `Hola, ${n} 👋 Soy de De Seu. Te toca la siguiente sesión de ${sv}. ¿Te busco hueco esta semana?`;
   return `Hola, ${n} 👋 Soy de De Seu. Ya ha pasado un tiempo desde tu última sesión de ${sv}. Para mantener lo conseguido, ahora es buen momento para una sesión de mantenimiento. ¿Te busco hueco?`;
 }
-async function contarRecordatoriosHoy() { const { lista } = await calcularRecordatorios(); const h = new Date().toISOString(); return lista.filter(r => r.vence <= h && r.permiso).length; }
+async function contarRecordatoriosHoy() {
+  const { lista } = await calcularRecordatorios(), h = new Date().toISOString();
+  const cache = await DB.ajuste('citasBookitit');
+  const citas = cache ? avisosCitas(cache.citas, await DB.todas('clientas'), (await DB.ajuste('avisosCitas')) || {}, (await DB.ajuste('agendasCitas')) || []).length : 0;
+  return lista.filter(r => r.vence <= h && r.permiso).length + citas;
+}
 async function pantallaRecordatorios() {
   const { lista, sinPermiso } = await calcularRecordatorios(), h = new Date().toISOString(), en14 = masDias(h, 14);
   const item = r => `<li class="recor ${r.permiso ? '' : 'sinpermiso'}"><div style="flex:1"><b>${esc(r.c.nombre)} ${esc(r.c.apellidos)}</b> · ${esc(nomServ(r.servicio))}${r.zona ? ' · ' + esc(r.zona) : ''}
@@ -1834,7 +1839,10 @@ async function pantallaRecordatorios() {
       <button class="btn sec" data-rec="pos" data-k="${esc(r.clave)}">+7 días</button>
       <button class="btn peligro" data-rec="desc" data-k="${esc(r.clave)}">Descartar</button></div></li>`;
   const ya = lista.filter(r => r.vence <= h), pronto = lista.filter(r => r.vence > h && r.vence <= en14), luego = lista.filter(r => r.vence > en14);
+  const CIT = await estadoCitas();
   pintar(`${barra('Recordatorios', 'inicio')}<main>
+    ${seccionCitas(CIT)}
+    <h2 style="margin:22px 0 10px">Pedir cita <em class="cur">(tratamientos)</em></h2>
     <section class="tarjeta"><h2>Para hoy o atrasados (${ya.length})</h2>${ya.length ? `<ul class="lista-recor">${ya.map(item).join('')}</ul>` : '<p class="vacio">Nada pendiente hoy.</p>'}</section>
     <section class="tarjeta"><h2>Próximos 14 días (${pronto.length})</h2>${pronto.length ? `<ul class="lista-recor">${pronto.map(item).join('')}</ul>` : '<p class="vacio">Nada.</p>'}</section>
     <section class="tarjeta"><details><summary><b>Más adelante (${luego.length})</b></summary>${luego.length ? `<ul class="lista-recor">${luego.map(item).join('')}</ul>` : ''}</details></section>
@@ -1842,6 +1850,7 @@ async function pantallaRecordatorios() {
   </main>`);
   $app.onclick = async e => {
     const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.cita || t.dataset.a === 'actualizar-citas' || t.dataset.agcita) return accionCitas(t, CIT);
     if (t.dataset.a) return acciones(t.dataset.a);
     const r = lista.find(x => x.clave === t.dataset.k); if (!r) return;
     const est = (await DB.ajuste('recordatorios')) || {};
@@ -1859,6 +1868,89 @@ async function pantallaRecordatorios() {
     if (t.dataset.rec === 'desc') est[r.clave] = { estado: 'descartado', fecha: new Date().toISOString() };
     await DB.fijar('recordatorios', est); avisar('Recordatorio actualizado'); pantallaRecordatorios();
   };
+}
+
+// ---------- Avisos de citas de Bookitit (v0.8) ----------
+// Las citas llegan de Bookitit a través del programa de Google (que guarda las claves). Cadencia según lo que falta desde la cita anterior:
+// menos de 3 semanas → 24 h · de 3 semanas a 2 meses → 7 días + 24 h · más de 2 meses → 15 días + 7 días + 24 h.
+const diasEntre = (a, b) => Math.round((Date.parse(b + 'T12:00:00') - Date.parse(a + 'T12:00:00')) / 864e5);
+const diaLargo = f => new Date(f + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+async function descargarCitas() {
+  const url = await DB.ajuste('correoScript'), token = await DB.ajuste('correoToken');
+  if (!url) throw new Error('Falta configurar el programa de Google en Ajustes');
+  const r = await fetch(url, { method: 'POST', body: JSON.stringify({ token, accion: 'citas' }) });
+  const j = await r.json(); if (!j.ok) throw new Error(j.error || 'No se pudo leer Bookitit');
+  await DB.fijar('citasBookitit', { fecha: j.fecha, citas: j.citas || [] });
+  return j;
+}
+async function estadoCitas() {
+  let cache = await DB.ajuste('citasBookitit'), error = '';
+  const viejo = !cache || Date.now() - Date.parse(cache.fecha) > 2 * 3600e3;
+  if (viejo && navigator.onLine && (await DB.ajuste('correoScript'))) {
+    try { await descargarCitas(); cache = await DB.ajuste('citasBookitit'); } catch (e) { error = e.message; }
+  }
+  const enviados = (await DB.ajuste('avisosCitas')) || {}, agendas = (await DB.ajuste('agendasCitas')) || [];
+  return { cache, error, enviados, agendas, avisos: cache ? avisosCitas(cache.citas, await DB.todas('clientas'), enviados, agendas) : [] };
+}
+function avisosCitas(citas, clientas, enviados, agendas) {
+  const hoyD = hoy(), out = [];
+  for (const c of citas) {
+    if (!c.fecha || c.fecha <= hoyD || (agendas.length && !agendas.includes(c.agendaId))) continue;
+    const tel = limpiarTel(c.movil);
+    const misma = x => x.id !== c.id && ((c.clienteId && x.clienteId === c.clienteId) || (tel && limpiarTel(x.movil) === tel));
+    const prev = citas.filter(x => misma(x) && x.fecha < c.fecha).map(x => x.fecha).sort().at(-1);
+    const base = prev || (c.actualizada || '').slice(0, 10) || hoyD;
+    const gap = diasEntre(base, c.fecha), tipos = gap < 21 ? [1] : gap <= 60 ? [7, 1] : [15, 7, 1];
+    const falta = diasEntre(hoyD, c.fecha), d = tipos.filter(x => x >= falta).sort((a, b) => a - b)[0];
+    if (!d) continue;
+    const clave = `${c.id}|${d}|${c.fecha} ${c.hora}`;
+    if (enviados[clave]) continue;
+    const ficha = clientas.find(x => tel && limpiarTel(x.telefono) === tel) || clientas.find(x => normal(`${x.nombre} ${x.apellidos}`) === normal(c.nombre));
+    out.push({ ...c, d, falta, clave, tel, ficha });
+  }
+  return out.sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
+}
+function mensajeCita(a) {
+  const n = (a.ficha?.nombre || a.nombre || '').split(' ')[0], cuando = `el ${diaLargo(a.fecha)} a las ${a.hora}`, sv = a.servicio ? ` (${a.servicio})` : '';
+  if (a.d === 15) return `Hola, ${n} 👋 Te escribimos de De Seu para recordarte tu cita ${cuando}${sv}. ¿Nos confirmas que te viene bien? Si necesitas cambiarla, dínoslo y te buscamos otro hueco.`;
+  if (a.d === 7) return `Hola, ${n} 👋 Te recordamos que ${cuando} tienes cita en De Seu${sv}. ¡Te esperamos!`;
+  return `Hola, ${n} 👋 ${a.falta <= 1 ? 'Mañana' : `El ${diaLargo(a.fecha)}`}, a las ${a.hora}, te esperamos en De Seu${sv}. ¿Nos confirmas que vienes? Si te surge algo, avísanos cuanto antes. Rúa do Grove 2, Coia.`;
+}
+function seccionCitas(CIT) {
+  const { cache, error, avisos, agendas } = CIT, etq = { 15: '15 días · confirmar', 7: '7 días', 1: 'Mañana' };
+  const todasAg = cache ? [...new Map(cache.citas.filter(c => c.agendaId).map(c => [c.agendaId, c.agenda])).entries()] : [];
+  return `<section class="tarjeta"><div class="fila"><h2 style="margin:0">Avisos de citas <em class="cur">(Bookitit)</em></h2><span class="espacio"></span>
+      <button class="btn sec" data-a="actualizar-citas">Actualizar citas</button></div>
+    <p class="det">${cache ? `Citas leídas de Bookitit el ${new Date(cache.fecha).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Aún no se han leído las citas de Bookitit.'}
+      ${error ? `<b style="color:var(--profundo)">${esc(error)}</b>` : ''}</p>
+    ${avisos.length ? `<ul class="lista-recor">${avisos.map(a => `<li class="recor"><div style="flex:1"><b>${esc(a.ficha ? a.ficha.nombre + ' ' + a.ficha.apellidos : a.nombre)}</b>
+        <span class="etiqueta">${etq[a.d]}</span><br><span class="det">${esc(diaLargo(a.fecha))} · ${esc(a.hora)}${a.servicio ? ' · ' + esc(a.servicio) : ''}${a.agenda ? ' · ' + esc(a.agenda) : ''}${a.ficha ? '' : ' · sin ficha en la app'}</span></div>
+      <div class="botones">${a.tel ? `<button class="btn" data-cita="wa" data-k="${esc(a.clave)}">WhatsApp</button>` : '<span class="det">Sin móvil: llamar</span>'}
+        <button class="btn sec" data-cita="hecho" data-k="${esc(a.clave)}">Hecho</button></div></li>`).join('')}</ul>`
+      : `<p class="vacio">${cache ? 'Hoy no hay avisos de citas pendientes.' : 'Pulsa «Actualizar citas».'}</p>`}
+    ${todasAg.length > 1 ? `<details class="ayuda"><summary>Qué agendas son de De Seu (${agendas.length ? agendas.length + ' elegidas' : 'todas'})</summary>
+      <p class="det">Si en Bookitit también están las agendas de Orixe, marca solo las de De Seu.</p>
+      <div class="opciones">${todasAg.map(([id, n]) => `<button type="button" data-agcita="${esc(id)}" class="${agendas.includes(id) ? 'on' : ''}">${esc(n || id)}</button>`).join('')}</div></details>` : ''}
+  </section>`;
+}
+async function accionCitas(t, CIT) {
+  if (t.dataset.a === 'actualizar-citas') {
+    t.disabled = true; t.textContent = 'Leyendo Bookitit…';
+    try { await descargarCitas(); avisar('Citas actualizadas'); } catch (e) { avisar(e.message); }
+    return pantallaRecordatorios();
+  }
+  if (t.dataset.agcita) {
+    const l = (await DB.ajuste('agendasCitas')) || [], i = l.indexOf(t.dataset.agcita);
+    i >= 0 ? l.splice(i, 1) : l.push(t.dataset.agcita); await DB.fijar('agendasCitas', l); return pantallaRecordatorios();
+  }
+  const a = CIT.avisos.find(x => x.clave === t.dataset.k); if (!a) return;
+  if (t.dataset.cita === 'wa') window.open(`https://wa.me/${a.tel.length === 9 ? '34' + a.tel : a.tel}?text=${encodeURIComponent(mensajeCita(a))}`, '_blank');
+  const env = (await DB.ajuste('avisosCitas')) || {};
+  env[a.clave] = { fecha: new Date().toISOString(), via: t.dataset.cita === 'wa' ? 'WhatsApp' : 'otro' };
+  for (const k of Object.keys(env)) if (Date.now() - Date.parse(env[k].fecha) > 120 * 864e5) delete env[k];   // limpieza: 4 meses
+  await DB.fijar('avisosCitas', env);
+  if (t.dataset.cita === 'hecho') avisar('Aviso marcado como hecho');
+  return pantallaRecordatorios();
 }
 
 // ---------- Tarifa editable ----------
