@@ -8,7 +8,7 @@ const CIRC = ['preso', 'madero', 'masaje', 'rf_corporal'], OJOS = ['pestanas', '
 const TODOS = '*';
 
 window.DATOS = {
-  version: '0.8.0',
+  version: '0.8.1',
   profesionalPorDefecto: 'Andrea',             // sale ya escrito en la revisión del cuestionario (se puede cambiar)
   centros: {
     deseu: {
@@ -332,7 +332,7 @@ window.DATOS = {
   // ---------- Consentimientos ----------
   consentimientos: {
     datos: { titulo: 'Tratamiento de tus datos (obligatorio)', obligatorio: true,
-      texto: 'Responsable: Orixe Benestar [NOTA: completar razón social, NIF y dirección]. Finalidad: gestionar tu ficha, tus citas y el seguimiento de tus tratamientos. Base legal: tu consentimiento explícito (los datos de salud son una categoría especial, art. 9 RGPD) y la prestación del servicio. Tus datos de salud se usan solo para valorar si un tratamiento es adecuado para ti. Se guardan en la tablet del centro y en copias de seguridad cifradas; no se ceden a terceros. Puedes acceder, rectificar, suprimir, oponerte, limitar y portar tus datos escribiendo al centro, y reclamar ante la Agencia Española de Protección de Datos.' },
+      texto: 'Responsable: Orixe Centro Deportivo SLU (De Seu by Orixe Benestar), CIF B22786149, Rúa do Grove 2, bajo, 36209 Vigo. Finalidad: gestionar tu ficha, tus citas y el seguimiento de tus tratamientos, y avisarte de tus citas por WhatsApp o correo electrónico. Base legal: tu consentimiento explícito (los datos de salud son una categoría especial, art. 9 RGPD) y la prestación del servicio que contratas. Tus datos de salud se usan solo para valorar si un tratamiento es adecuado para ti y nunca salen del centro: se guardan en la tablet y en copias de seguridad cifradas. Para gestionar las citas y los avisos usamos proveedores que tratan tus datos de contacto por cuenta nuestra y con contrato: Bookitit (agenda de citas), Google (correo y conexión con la agenda) y WhatsApp (mensajes). El consentimiento firmado se guarda en el Drive del centro. No cedemos tus datos a nadie más. Puedes acceder, rectificar, suprimir, oponerte, limitar y portar tus datos escribiendo al centro, y reclamar ante la Agencia Española de Protección de Datos.' },
     veracidad: { titulo: 'Veracidad de la información (obligatorio)', obligatorio: true,
       texto: 'Declaro que la información que he dado es cierta y completa, y que avisaré antes de cada sesión si cambia algo (embarazo, medicación, sol, otros tratamientos).' },
     laser: { titulo: 'Depilación láser SHR: información y riesgos', grupo: 'laser', obligatorio: true,
@@ -341,8 +341,8 @@ window.DATOS = {
       texto: 'Es un tratamiento estético no invasivo que calienta la piel. No es un tratamiento médico ni sustituye a la cirugía; los resultados son graduales, variables y no están garantizados, y suelen necesitar mantenimiento. Lo habitual: calor, enrojecimiento e hinchazón leve que pasan en horas. Poco frecuente: quemadura, ampolla o costra; bultos bajo la piel que suelen desaparecer en semanas; cambios de color en la piel; hormigueo pasajero; reacción al gel. Me comprometo a avisar en el momento si noto calor excesivo, dolor o pinchazo, a quitarme joyas y objetos metálicos, y a seguir los cuidados posteriores. Puedo retirar este consentimiento cuando quiera.' },
     ojos: { titulo: 'Cejas y pestañas: información y riesgos', grupo: 'ojos', obligatorio: true,
       texto: 'Los productos del lifting y del tinte pueden causar irritación o alergia. Si es la primera vez, si cambia el producto o si han pasado más de 6 meses, se hace una prueba de alergia al menos 48 h antes. Riesgos poco frecuentes: irritación ocular, alergia, pestañas debilitadas. Avisaré si noto picor o escozor durante el tratamiento.' },
-    comunicaciones: { titulo: 'Recordatorios y presupuestos (opcional)',
-      texto: 'Acepto que De Seu me envíe por WhatsApp o correo electrónico mis presupuestos y recordatorios de mis tratamientos (próxima sesión o mantenimiento). Puedo darme de baja cuando quiera.' },
+    comunicaciones: { titulo: 'Recordatorios, presupuestos y promociones (opcional)',
+      texto: 'Acepto que De Seu me envíe por WhatsApp o correo electrónico mis presupuestos, recordatorios de mis tratamientos (próxima sesión o mantenimiento) y las promociones de los temas que he elegido. Puedo darme de baja cuando quiera.' },
     fotos: { titulo: 'Fotos de seguimiento (opcional)',
       texto: 'Autorizo que me hagan fotos de la zona tratada para ver mi evolución. Son de uso interno y solo las ve el equipo del centro.' },
     redes: { titulo: 'Uso de fotos en redes y web (opcional)',

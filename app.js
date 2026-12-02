@@ -1437,7 +1437,7 @@ async function modoClienta(paso = 0) {
       <div class="globos grande">${D.temasPromo.map(t => globoTema(t, `data-tema="${t.id}"`, P.temas.includes(t.id))).join('')}</div>
       <h3 style="margin-top:22px">¿Por dónde?</h3>
       <div class="globos">${[['whatsapp', 'WhatsApp'], ['correo', 'Correo electrónico']].map(([k, n]) => `<button type="button" class="globo fam-plan ${P.canales.includes(k) ? 'on' : ''}" data-canal="${k}">${P.canales.includes(k) ? '<span class="tick">✓</span>' : ''}${n}</button>`).join('')}</div>
-      <label class="check" style="margin-top:18px"><input type="checkbox" id="promoacepta" ${P.acepta ? 'checked' : ''}> Quiero recibir promociones de De Seu sobre los temas marcados. Puedo darme de baja cuando quiera.</label>`;
+      <label class="check" style="margin-top:18px"><input type="checkbox" id="promoacepta" ${P.acepta ? 'checked' : ''}> Quiero recibir promociones de De Seu sobre los temas marcados, y también mis presupuestos y los recordatorios de mis tratamientos. Puedo darme de baja cuando quiera.</label>`;
   } else if (id.startsWith('sec:')) {
     const { titulo, preguntas } = preguntasDeSeccion(c, +id.slice(4));
     cuerpo = `<h1>Tu salud · <em class="cur">${esc(titulo.toLowerCase())}</em></h1><p>Contesta con tranquilidad. Si algo no lo tienes claro, pregúntanos.</p>
@@ -1521,6 +1521,7 @@ async function modoClienta(paso = 0) {
       if (P.temas.length && !P.acepta) return error('Si quieres recibir promociones, marca la casilla de abajo. Si no, desmarca los temas.');
       if (P.acepta && !P.canales.length) return error('Elige WhatsApp, correo o los dos.');
       P.fecha = new Date().toISOString();
+      if (P.acepta) c.consent.comunicaciones = true;   // un solo «sí»: promociones + presupuestos + recordatorios (se firma en el consentimiento)
     }
     if (id.startsWith('sec:')) {
       const { preguntas } = preguntasDeSeccion(c, +id.slice(4));
