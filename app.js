@@ -494,6 +494,7 @@ async function manejarFicha(e) {
   if (t.dataset.versesion) { S.sesion = await DB.una('sesiones', t.dataset.versesion); return pantallaFicha(); }
   if (t.dataset.verpresu) { S.presu = await DB.una('presupuestos', t.dataset.verpresu); S.bonoActivo = await bonoFacialActivo(c, S.presu); return pantallaFicha(); }
   if (t.dataset.addtar && S.presu) { const tt = tarifa(t.dataset.addtar); if (tt) return anadirLinea(c, S.presu, tt); }
+  if (t.dataset.plazo && S.presu) { const l = S.presu.lineas[+t.dataset.plazo]; l.pago = l.pago === t.dataset.val ? '' : t.dataset.val; S.presu.cambiado = true; const y = scrollY; await pantallaFicha(); return scrollTo(0, y); }
   if (t.dataset.quitar && S.presu) { S.presu.lineas.splice(+t.dataset.quitar, 1); S.presu.cambiado = true; return pantallaFicha(); }
   if (t.dataset.dtorap !== undefined && S.presu) { S.presu.dto = { tipo: '%', valor: +t.dataset.pct, motivo: t.dataset.dtorap }; S.presu.cambiado = true; const y = scrollY; await pantallaFicha(); return scrollTo(0, y); }
   const a = t.dataset.a;
@@ -599,7 +600,8 @@ async function nuevaSesion(servicio) {
   let bono = null;
   if (bonos.length) { const bb = bonos[0], hechas = previas.filter(x => x.fecha >= bb.desde && x.datos.parcheo !== 'si').length;
     const tt = tarifa(bb.tarifaId);
-    bono = { nombre: bb.concepto, total: (bb.sesiones || 1) * (+bb.cant || 1), num: hechas + 1, pauta: bb.pauta || tt?.pauta, revision: bb.revision || tt?.revision }; }
+    bono = { nombre: bb.concepto, total: (bb.sesiones || 1) * (+bb.cant || 1), num: hechas + 1, pauta: bb.pauta || tt?.pauta, revision: bb.revision || tt?.revision,
+      ...(bb.plazos ? { plazos: bb.plazos, pago: bb.pago || '', segundoPlazo: importeLinea(bb) / 2 } : {}) }; }
   S.sesion = { id: DB.id(), clientaId: c.id, servicio, grupo, fecha: new Date().toISOString(), n: previas.length + 1, bono, datos, copiada: !!ultima, nueva: true };
   pantallaFicha();
 }
@@ -641,6 +643,7 @@ function vistaSesion(c, s) {
       <input type="text" id="autorizacion_nota" placeholder="Qué documento o qué fecha" value="${esc(s.autorizacionNota)}">` : ''}
     ${!s.nueva && s.autorizacion ? `<p>Autorización / plazo: ${esc(s.autorizacionNota || 'sí')}</p>` : ''}
     ${s.nueva && s.bono?.revision === s.bono?.num ? '<div class="nota"><b>Hoy toca la revisión del bono:</b> luz de Wood y foto (10 minutos más). Haz la serie de fotos en la pestaña Fotos.</div>' : ''}
+    ${s.nueva && s.bono?.plazos && s.bono.num === s.bono.plazos.sesion && s.bono.pago !== '1' ? `<div class="nota"><b>${s.bono.pago === '2' ? 'Hoy se cobra el segundo plazo' : 'Si eligió pagar en 2 plazos, hoy se cobra el segundo'}: ${euros(s.bono.segundoPlazo)}.</b></div>` : ''}
     ${s.nueva && s.bono?.pauta && s.bono.num === s.bono.total ? '<div class="nota"><b>Última sesión del bono:</b> proponer renovarlo o un refuerzo de 4 sesiones semanales.</div>' : ''}
     ${s.datos.cambios === 'si' && s.nueva ? '<div class="nota">Hay cambios: <button class="btn sec" data-a="ir-cuestionario">Revisar el cuestionario</button></div>' : ''}
     <fieldset ${s.nueva ? '' : 'disabled'} class="campos">${campos.map(f => campoSesion(f, s.datos)).join('')}</fieldset>
@@ -929,6 +932,14 @@ const sinTildes = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]
 const nombreArchivo = (c, ...resto) => [sinTildes([c.nombre, (c.apellidos || '').trim().split(/\s+/)[0]].filter(Boolean).join(' ')), ...resto.filter(Boolean).map(sinTildes)].join(' - ').replace(/\.+$/, '');
 
 // ---------- PDF del presupuesto (con logo; se adjunta al correo y se comparte por WhatsApp) ----------
+// Bonos de mantenimiento: solo se pagan enteros o en 2 plazos iguales. Ninguna otra opción.
+const importeLinea = l => (+l.precio || 0) * (+l.cant || 1) * (1 - (+l.dto || 0) / 100);
+function textoPago(l) {
+  const t = importeLinea(l), m = euros(t / 2);
+  if (l.pago === '1') return `Pago entero: ${euros(t)}`;
+  if (l.pago === '2') return `Pago en 2 plazos: ${m} al empezar y ${m} en la sesión ${l.plazos.sesion}`;
+  return `Pago entero (${euros(t)}) o en 2 plazos de ${m} (al empezar y en la sesión ${l.plazos.sesion})`;
+}
 function mensajeCortoPresupuesto(c, p) {
   return `Hola, ${c.nombre} 👋 Te enviamos tu presupuesto de De Seu (nº ${p.numero}) en PDF. Total: ${euros(calcPresu(p).total)}, IVA incluido. Cualquier duda, nos dices.`;
 }
@@ -956,7 +967,7 @@ async function pdfPresupuesto(c, p) {
     if (y + lineas.length * 5 > ALTO - 50) { doc.addPage(); y = 25; }
     f(10.5, false); doc.text(lineas, M + 2, y); doc.text(String(+l.cant || 1), colU, y, { align: 'right' }); doc.text(euros(imp), colI - 2, y, { align: 'right' });
     y += lineas.length * 5 + 2;
-    if (l.pagos) { f(9, false, SUAVE); doc.text(l.pagos.charAt(0).toUpperCase() + l.pagos.slice(1), M + 2, y - 1); y += 4.5; } doc.setDrawColor(228, 232, 239); doc.setLineWidth(0.2); doc.line(M, y - 3, M + W, y - 3);
+    if (l.plazos) { f(9, false, SUAVE); doc.text(textoPago(l), M + 2, y - 1); y += 4.5; } doc.setDrawColor(228, 232, 239); doc.setLineWidth(0.2); doc.line(M, y - 3, M + W, y - 3);
   }
   y += 2;
   const fila = (t, v, o = {}) => { f(o.size || 10.5, o.bold, o.color || MARINO); doc.text(t, colU - 25, y, { align: 'right' }); doc.text(v, colI - 2, y, { align: 'right' }); y += o.size ? 8 : 6; };
@@ -1619,7 +1630,10 @@ function vistaPresupuesto(c, p) {
           <td><input type="text" inputmode="numeric" data-pl="${i}" data-campo="cant" value="${esc(l.cant)}" class="corto"></td>
           <td><input type="text" inputmode="decimal" data-pl="${i}" data-campo="precio" value="${esc(l.precio ?? '')}" class="medio">${l.precioTarifa != null && +l.precio !== +l.precioTarifa ? `<small class="tachado">${euros(l.precioTarifa)}</small>` : ''}</td>
           <td><input type="text" inputmode="decimal" data-pl="${i}" data-campo="dto" value="${esc(l.dto)}" class="corto"></td>
-          <td class="imp">${euros(imp)}</td><td><button class="quitar" data-quitar="${i}" aria-label="Quitar">✕</button></td></tr>`; }).join('')}
+          <td class="imp">${euros(imp)}</td><td><button class="quitar" data-quitar="${i}" aria-label="Quitar">✕</button></td></tr>
+          ${l.plazos ? `<tr><td colspan="6" style="border-bottom:1px solid var(--linea)"><div class="opciones" style="align-items:center"><span class="det" style="margin-right:6px">Forma de pago:</span>
+            <button type="button" data-plazo="${i}" data-val="1" class="${l.pago === '1' ? 'on' : ''}">Entero · ${euros(imp)}</button>
+            <button type="button" data-plazo="${i}" data-val="2" class="${l.pago === '2' ? 'on' : ''}">2 plazos · ${euros(imp / 2)} al empezar y ${euros(imp / 2)} en la sesión ${l.plazos.sesion}</button></div></td></tr>` : ''}`; }).join('')}
       ${p.lineas.length ? '' : '<tr><td colspan="6" class="vacio">Añade servicios de la tarifa o una línea libre.</td></tr>'}</tbody></table>
     <h3>Descuento al total</h3>
     <div class="opciones">${D.descuentos.map(d => `<button type="button" data-dtorap="${esc(d.n)}" data-pct="${d.pct}" class="${p.dto.motivo === d.n ? 'on' : ''}">${esc(d.n)}${d.pct ? ' · ' + d.pct + ' %' : ''}</button>`).join('')}
@@ -1662,7 +1676,7 @@ function htmlPresupuesto(c, p, logoSrc = 'icons/logo.png') {
       ${k.dtoGlobal ? fila('Descuento' + (p.dto.tipo === '%' ? ` ${esc(p.dto.valor)} %` : ''), '− ' + euros(k.dtoGlobal), 'color:#B23A48') : ''}
       ${fila('<b>Total (IVA incluido)</b>', `<b style="font-size:18px">${euros(k.total)}</b>`, 'border-bottom:0')}
     </table>
-    ${p.lineas.filter(l => l.pagos).map(l => `<p style="font-size:14px;color:#5A6680">${esc(l.concepto.split(' · ')[0])}: ${esc(l.pagos)}.</p>`).join('')}
+    ${p.lineas.filter(l => l.plazos).map(l => `<p style="font-size:14px;color:#5A6680">${esc(l.concepto.split(' · ')[0])}: ${esc(textoPago(l))}.</p>`).join('')}
     ${p.lineas.find(l => l.motivoDto) ? `<p style="font-size:14px;color:#B23A48">${esc(D.cosmeticaBono.motivo)}: −${p.lineas.find(l => l.motivoDto).dto} % en cosmética Amai Hana.</p>` : ''}
     ${p.lineas.some(l => D.condicionesBono.bonos.includes(l.tarifaId)) ? `<p style="font-size:13px;color:#5A6680;line-height:1.5"><b>Condiciones del bono:</b><br>${D.condicionesBono.texto.map(esc).join('<br>')}</p>` : ''}
     ${p.notas ? `<p style="font-size:15px;line-height:1.5;background:#FFFBFA;padding:12px 14px;border-radius:8px">${esc(p.notas).replace(/\n/g, '<br>')}</p>` : ''}
@@ -1707,7 +1721,7 @@ async function reintentarEnvios() {
 }
 async function anadirLinea(c, p, tt) {
   p.lineas.push({ tarifaId: tt.id, concepto: tt.n, cant: 1, precio: tt.p, precioTarifa: tt.p, dto: 0, sesiones: tt.sesiones || 1, servicio: tt.s, zona: tt.zona,
-    ...(tt.pauta ? { pauta: tt.pauta, revision: tt.revision } : {}), ...(tt.pagos ? { pagos: tt.pagos } : {}) });
+    ...(tt.pauta ? { pauta: tt.pauta, revision: tt.revision } : {}), ...(tt.plazos ? { plazos: tt.plazos, pago: '' } : {}) });
   S.bonoActivo = await bonoFacialActivo(c, p);
   if (S.bonoActivo) aplicarDtoCosmetica(p, S.bonoActivo);
   p.cambiado = true; const y = scrollY; await pantallaFicha(); scrollTo(0, y);
