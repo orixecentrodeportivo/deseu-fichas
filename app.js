@@ -210,6 +210,7 @@ function panelTriaje(c, compacto) {
 async function pantallaInicio(filtro = '') {
   S.clienta = null; S.seleccion = []; S.sesion = null; S.comparando = null; S.presu = null; S.modoClienta = false; S.promo = S.promoVer = null; S.pantalla = 'inicio';
   reintentarEnvios().then(n => { if (n) avisar(`${n} presupuesto(s) pendiente(s) enviado(s)`); });
+  syncAutomatico();
   const nRec = await contarRecordatoriosHoy();
   const todas = (await DB.todas('clientas')).sort((a, b) => (b.actualizada || '').localeCompare(a.actualizada || ''));
   const f = normal(filtro);
@@ -329,6 +330,74 @@ async function llamarBk(lista) {
   if (!j.ok) throw new Error(j.error === 'clave' ? 'La «Clave secreta» de Ajustes no coincide con la del programa de Google' : (j.error || 'No se pudo hablar con Bookitit'));
   if (!Array.isArray(j.res)) throw new Error('Hay que actualizar el programa de Google (falta la parte de clientas)');
   return j.res;
+}
+// ---------- Sincronización con Bookitit (v0.8.9) ----------
+// 1) Trae la lista de clientas de Bookitit: enlaza las que ya están en la app y da de alta las nuevas (con su DNI).
+// 2) Las de la app que aún no están en Bookitit: si tienen DNI se crean allí; si no, quedan pendientes de DNI.
+let sincronizando = false;
+async function syncAutomatico() {
+  if (sincronizando || S.syncAuto || !navigator.onLine || !(await DB.ajuste('correoScript'))) return;
+  const ult = await DB.ajuste('bkSync'); S.syncAuto = true;
+  if (ult && Date.now() - Date.parse(ult) < 20 * 3600e3) return;
+  try { const n = await sincronizarBookitit(); if (n.nuevas) avisar(`${n.nuevas} clienta${n.nuevas > 1 ? 's' : ''} nueva${n.nuevas > 1 ? 's' : ''} de Bookitit`); }
+  catch (e) { console.warn('Sincronización con Bookitit:', e.message); }
+}
+function resumenSync(n) {
+  return `<b>${n.nuevas}</b> clientas nuevas traídas de Bookitit · <b>${n.enlazadas}</b> enlazadas · <b>${n.creadas}</b> creadas en Bookitit<br>
+    ${n.otra ? `<b>${n.otra}</b> con un dato que en Bookitit es de otra persona: abre su ficha para verlo.<br>` : ''}
+    ${n.sinDni ? `<b>${n.sinDni}</b> de la app no están en Bookitit y no tienen DNI: pídeselo cuando vengan.<br>` : ''}
+    ${n.err ? `<b>${n.err}</b> con error${n.ultimoError ? ': ' + esc(n.ultimoError) : ''}.` : ''}`;
+}
+async function sincronizarBookitit(progreso = () => {}) {
+  if (sincronizando) throw new Error('Ya se está sincronizando');
+  sincronizando = true;
+  try {
+    const url = await DB.ajuste('correoScript'), token = await DB.ajuste('correoToken');
+    if (!url) throw new Error('Falta configurar el programa de Google');
+    const r = await fetch(url, { method: 'POST', body: JSON.stringify({ token, accion: 'listaClientas' }) }), j = await r.json();
+    if (!j.ok) throw new Error(j.error === 'clave' ? 'La «Clave secreta» no coincide con la del programa de Google' : (j.error || 'No se pudo leer Bookitit'));
+    if (!Array.isArray(j.clientas)) throw new Error('Hay que actualizar el programa de Google (falta la lista de clientas)');
+    const n = { nuevas: 0, enlazadas: 0, creadas: 0, otra: 0, sinDni: 0, err: 0, ultimoError: '' }, ahora = new Date().toISOString();
+    const app = await DB.todas('clientas'), porId = new Map(app.filter(c => c.bookititId).map(c => [c.bookititId, c]));
+    const tel = t => limpiarTel(t).slice(-9), mail = e => (e || '').trim().toLowerCase();
+    progreso(`Comparando ${j.clientas.length} clientas de Bookitit…`);
+    for (const b of j.clientas) {
+      const dni = dniValido(b.dni) ? limpiarDni(b.dni) : '';
+      let c = porId.get(b.id);
+      if (!c) c = app.find(x => mismaPersona(`${x.nombre} ${x.apellidos}`, b.nombre) &&
+        ((dni && limpiarDni(x.dni) === dni) || (tel(b.movil) && tel(x.telefono) === tel(b.movil)) || (mail(b.email) && mail(x.email) === mail(b.email))));
+      if (c) {
+        if (c.bookititId && c.bookititId !== b.id) continue;   // la misma persona repetida en Bookitit: se queda con la primera
+        if (!c.bookititId || (!c.dni && dni)) {
+          const f = await DB.una('clientas', c.id); if (!f) continue;
+          if (!f.bookititId) { f.bookititId = b.id; n.enlazadas++; }
+          if (!f.dni && dni) f.dni = dni;
+          delete f.bkAviso; delete f.bkBuscada; await DB.guardar('clientas', f); Object.assign(c, f); porId.set(b.id, c);
+          if (S.clienta?.id === f.id) Object.assign(S.clienta, { bookititId: f.bookititId, dni: f.dni });
+        }
+        continue;
+      }
+      if (!(b.nombre || '').trim()) continue;
+      const nueva = nuevaClienta(), nom = partirNombre(b.nombre);
+      Object.assign(nueva, nom, { dni, telefono: b.movil || '', email: b.email || '', sinCorreo: !b.email, bookititId: b.id,
+        creada: ahora, actualizada: ahora, importada: { de: 'Bookitit', fecha: ahora } });
+      delete nueva.nueva; delete nueva.valoracion;
+      nueva.busqueda = normal(`${nueva.nombre} ${nueva.apellidos} ${nueva.telefono} ${nueva.email}`);
+      await DB.guardar('clientas', nueva); app.push(nueva); porId.set(b.id, nueva); n.nuevas++;
+    }
+    const pendientes = (await DB.todas('clientas')).filter(c => !c.bookititId && !c.bkAviso);
+    const conDni = pendientes.filter(c => c.dni); n.sinDni = pendientes.length - conDni.length;
+    for (let i = 0; i < conDni.length; i += 25) {
+      progreso(`Creando en Bookitit las de la app… ${i} de ${conDni.length}`);
+      const grupo = conDni.slice(i, i + 25), res = await llamarBk(grupo.map(datosBk));
+      for (let k = 0; k < grupo.length; k++) {
+        const x = res[k] || {}; await guardarBk(grupo[k].id, x);
+        if (x.estado === 'creada') n.creadas++; else if (x.estado === 'enlazada') n.enlazadas++; else if (x.estado === 'otra') n.otra++; else if (x.estado !== 'no') { n.err++; n.ultimoError = x.error || ''; }
+      }
+    }
+    await DB.fijar('bkSync', new Date().toISOString());
+    return n;
+  } finally { sincronizando = false; }
 }
 let enlazando = new Set();
 // Relee la ficha antes de guardar, para no pisar cambios hechos mientras Bookitit respondía.
@@ -1261,7 +1330,7 @@ async function clave(pass, sal) {
 }
 async function pantallaCopias() {
   const ultima = await DB.ajuste('ultimaCopia'), mejoras = (await DB.ajuste('mejoras')) || [];
-  const cs = (await DB.ajuste('correoScript')) || '', ct = (await DB.ajuste('correoToken')) || '', ea = !!(await DB.ajuste('envioAuto'));
+  const cs = (await DB.ajuste('correoScript')) || '', ct = (await DB.ajuste('correoToken')) || '', ea = !!(await DB.ajuste('envioAuto')), bkSync = await DB.ajuste('bkSync');
   pintar(`${barra('Ajustes', 'inicio')}<main>
     <section class="tarjeta"><h2>Tarifa</h2><p>Precios de los servicios y productos para los presupuestos. Se pueden cambiar, ocultar o añadir.</p>
       <button class="btn" data-a="tarifas">Editar la tarifa</button></section>
@@ -1271,16 +1340,16 @@ async function pantallaCopias() {
       <label class="campo"><span>Clave secreta (la CLAVE del programa de Google)</span><input type="text" id="ct" value="${esc(ct)}" autocapitalize="off" autocorrect="off" spellcheck="false"></label></div>
       <label class="check"><input type="checkbox" id="ea" ${ea ? 'checked' : ''}> Enviar solo al guardar un presupuesto nuevo</label>
       <button class="btn" data-a="guardar-correo">Guardar</button></section>
-    <section class="tarjeta"><h2>Importar clientas de Bookitit</h2>
-      <p>Elige el archivo exportado de Bookitit (Clientes → Exportar, formato CSV). Se lee aquí, en la tablet: no se envía a ningún sitio.</p>
-      <p style="color:var(--suave);font-size:.9rem">Se importan nombre, apellidos, móvil y correo. El DNI no se lee del archivo: se trae directamente de Bookitit con el botón «Enlazar con Bookitit». Tampoco se importan las respuestas de salud (cada clienta rellena el cuestionario y firma en su primera visita). Los duplicados se juntan y no se repite a nadie que ya esté en la app.</p>
+    <section class="tarjeta"><h2>Clientas de Bookitit</h2>
+      <p>La app se pone al día sola con Bookitit una vez al día (al abrirla): da de alta a las clientas nuevas de Bookitit con su DNI, enlaza a las que ya estaban y crea en Bookitit a las que se dieron de alta aquí. Solo viajan nombre, DNI, móvil y correo; nunca datos de salud.</p>
+      <p style="color:var(--suave);font-size:.9rem">Última vez: ${bkSync ? fecha(bkSync) + ' ' + new Date(bkSync).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'nunca'}.</p>
+      <button class="btn" data-a="bk-sync">Sincronizar ahora</button><div id="resbk"></div>
+      <details style="margin-top:14px"><summary class="nota-foto">Importar desde un archivo CSV (ya no hace falta)</summary>
+      <p>Elige el archivo exportado de Bookitit (Clientes → Exportar, formato CSV). Se lee aquí, en la tablet: no se envía a ningún sitio. Bórralo después: lleva DNIs.</p>
+      <p style="color:var(--suave);font-size:.9rem">Se importan nombre, apellidos, móvil y correo. El DNI no se lee del archivo: se trae directamente de Bookitit al sincronizar. Tampoco se importan las respuestas de salud (cada clienta rellena el cuestionario y firma en su primera visita). Los duplicados se juntan y no se repite a nadie que ya esté en la app.</p>
       <label class="campo"><span>Archivo .csv</span><input type="file" id="csvbk" accept=".csv,text/csv,text/plain"></label>
       <button class="btn" data-a="leer-csv">Revisar el archivo</button>
-      <div id="resimport"></div></section>
-    <section class="tarjeta"><h2>Enlazar las clientas con Bookitit</h2>
-      <p>Busca en Bookitit a las clientas de la app que aún no están enlazadas (por DNI, móvil o correo) y trae su DNI. Las que se dieron de alta en la app con DNI y no están en Bookitit, se crean allí. Nunca se envían datos de salud.</p>
-      <p style="color:var(--suave);font-size:.9rem">Tarda unos minutos. Deja la tablet encendida y en esta pantalla hasta que termine.</p>
-      <button class="btn" data-a="bk-enlazar">Enlazar con Bookitit</button><div id="resbk"></div></section>
+      <div id="resimport"></div></details></section>
     <section class="tarjeta"><h2>Hacer copia</h2>
       <p>Crea un archivo <b>cifrado</b> con todas las fichas, sesiones y fotos de ${esc(centro().nombre)}. Sin la contraseña no se puede abrir. Guárdalo en el Drive del centro.</p>
       <p style="color:var(--suave)">Última copia: ${ultima ? fecha(ultima) : 'ninguna'}. Recomendado: una vez por semana.</p>
@@ -1305,26 +1374,13 @@ async function pantallaCopias() {
       await DB.fijar('correoScript', document.getElementById('cs').value.trim()); await DB.fijar('correoToken', document.getElementById('ct').value.trim());
       await DB.fijar('envioAuto', document.getElementById('ea').checked); return avisar('Envío de correo guardado');
     }
-    if (a === 'bk-enlazar') {
-      const out = document.getElementById('resbk'), todas = (await DB.todas('clientas')).filter(c => !c.bookititId && !c.bkAviso);
-      if (!todas.length) { out.innerHTML = '<div class="nota">Todas las clientas ya están enlazadas.</div>'; return; }
-      t.disabled = true; let n = { enl: 0, cre: 0, otra: 0, no: 0, err: 0 }, ultimoError = '';
-      for (let i = 0; i < todas.length; i += 25) {
-        out.innerHTML = `<div class="nota">Enlazando… ${i} de ${todas.length}</div>`;
-        const grupo = todas.slice(i, i + 25);
-        try {
-          const res = await llamarBk(grupo.map(datosBk));
-          if (!res) { out.innerHTML = '<div class="nota">Falta configurar el programa de Google arriba.</div>'; t.disabled = false; return; }
-          for (let k = 0; k < grupo.length; k++) {
-            const r = res[k] || {}; await guardarBk(grupo[k].id, r);
-            if (r.estado === 'enlazada') n.enl++; else if (r.estado === 'creada') n.cre++; else if (r.estado === 'otra') n.otra++; else if (r.estado === 'no') n.no++; else { n.err++; ultimoError = r.error || ''; }
-          }
-        } catch (e) { out.innerHTML = `<div class="nota">Se ha parado: ${esc(e.message)}</div>`; t.disabled = false; return; }
-      }
-      out.innerHTML = `<div class="nota" style="margin-top:14px"><b>${n.enl}</b> enlazadas (con su DNI) · <b>${n.cre}</b> creadas en Bookitit<br>
-        ${n.otra ? `<b>${n.otra}</b> con un dato que en Bookitit es de otra persona: abre su ficha para verlo.<br>` : ''}
-        ${n.no ? `<b>${n.no}</b> no están en Bookitit y no tienen DNI: pídeselo cuando vengan y apúntalo en su ficha.<br>` : ''}
-        ${n.err ? `<b>${n.err}</b> con error${ultimoError ? ': ' + esc(ultimoError) : ''}.` : ''}</div>`;
+    if (a === 'bk-sync') {
+      const out = document.getElementById('resbk'); t.disabled = true;
+      out.innerHTML = '<div class="nota">Leyendo las clientas de Bookitit… (puede tardar un minuto)</div>';
+      try {
+        const n = await sincronizarBookitit(txt => { out.innerHTML = `<div class="nota">${esc(txt)}</div>`; });
+        out.innerHTML = `<div class="nota" style="margin-top:14px">${resumenSync(n)}</div>`;
+      } catch (e) { out.innerHTML = `<div class="nota">Se ha parado: ${esc(e.message)}</div>`; }
       t.disabled = false; return;
     }
     if (a === 'leer-csv') {
