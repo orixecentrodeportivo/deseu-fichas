@@ -2105,9 +2105,9 @@ function primeraVez(ficha, servicioBk) {
   return { servNuevo: !!sv && !serviciosElegidos(ficha).includes(sv) };
 }
 function textoAntes(a) {
-  if (a.nueva) return '\n\nComo es tu primera visita, intenta llegar 10 minutos antes: rellenarás tu ficha en una tablet (son 5 minutos). Si tomas alguna medicación o suplemento, trae apuntado el nombre.';
-  if (a.sinFicha) return '\n\nEstamos estrenando ficha digital: intenta llegar 10 minutos antes para rellenarla en una tablet (son 5 minutos, solo esta vez). Si tomas alguna medicación o suplemento, trae apuntado el nombre.';
-  if (a.servNuevo) return `\n\nComo es la primera vez que te haces ${a.servicio ? a.servicio.toLowerCase() : 'este tratamiento'}, intenta llegar 10 minutos antes para completar unas preguntas de tu ficha. Si tomas alguna medicación o suplemento, trae apuntado el nombre.`;
+  if (a.nueva) return '\n\nComo es tu primera visita, intenta llegar entre 5 y 10 minutos antes: rellenarás tu ficha en una tablet (son 5 minutos). Si tomas alguna medicación o suplemento, trae apuntado el nombre.';
+  if (a.sinFicha) return '\n\nEstamos estrenando ficha digital: intenta llegar entre 5 y 10 minutos antes para rellenarla en una tablet (son 5 minutos, solo esta vez). Si tomas alguna medicación o suplemento, trae apuntado el nombre.';
+  if (a.servNuevo) return `\n\nComo es la primera vez que te haces ${a.servicio ? a.servicio.toLowerCase() : 'este tratamiento'}, intenta llegar entre 5 y 10 minutos antes para completar unas preguntas de tu ficha. Si tomas alguna medicación o suplemento, trae apuntado el nombre.`;
   return '';
 }
 function mensajeCita(a) {
@@ -2139,7 +2139,7 @@ function seccionCitas(CIT) {
         <span class="espacio"></span>
         ${S.selCitas?.size ? `<button class="btn coral" data-a="citas-enviar">Enviar ${S.selCitas.size} por WhatsApp</button>` : '<span class="det">Marca las que quieras enviar, o usa el botón de cada una.</span>'}</div>
       <ul class="lista-recor">${avisos.map(a => `<li class="recor">${a.tel ? `<label class="check" style="min-height:0"><input type="checkbox" data-selcita="${esc(a.clave)}" ${S.selCitas?.has(a.clave) ? 'checked' : ''}></label>` : ''}<div style="flex:1"><b>${esc(a.ficha ? a.ficha.nombre + ' ' + a.ficha.apellidos : a.nombre)}</b>
-        <span class="etiqueta">${etq[a.d]}</span>${a.nueva ? ' <span class="etiqueta">Primera visita · 10′ antes</span>' : a.sinFicha ? ' <span class="etiqueta">Ficha por rellenar · 10′ antes</span>' : a.servNuevo ? ' <span class="etiqueta">Servicio nuevo · 10′ antes</span>' : ''}<br><span class="det">${esc(diaLargo(a.fecha))} · ${esc(a.hora)}${a.servicio ? ' · ' + esc(a.servicio) : ''}${a.agenda ? ' · ' + esc(a.agenda) : ''}${a.ficha ? '' : ' · sin ficha en la app'}</span></div>
+        <span class="etiqueta">${etq[a.d]}</span>${a.nueva ? ' <span class="etiqueta">Primera visita · 5-10′ antes</span>' : a.sinFicha ? ' <span class="etiqueta">Ficha por rellenar · 5-10′ antes</span>' : a.servNuevo ? ' <span class="etiqueta">Servicio nuevo · 5-10′ antes</span>' : ''}<br><span class="det">${esc(diaLargo(a.fecha))} · ${esc(a.hora)}${a.servicio ? ' · ' + esc(a.servicio) : ''}${a.agenda ? ' · ' + esc(a.agenda) : ''}${a.ficha ? '' : ' · sin ficha en la app'}</span></div>
       <div class="botones">${a.tel ? `<button class="btn" data-cita="wa" data-k="${esc(a.clave)}">WhatsApp</button>` : '<span class="det">Sin móvil: llamar</span>'}
         <button class="btn sec" data-cita="hecho" data-k="${esc(a.clave)}">Hecho</button></div></li>`).join('')}</ul>`
       : `<p class="vacio">${cache ? 'Hoy no hay avisos de citas pendientes.' : 'Pulsa «Actualizar citas».'}</p>`}
