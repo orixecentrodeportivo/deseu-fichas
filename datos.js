@@ -8,7 +8,7 @@ const CIRC = ['preso', 'madero', 'masaje', 'rf_corporal'], OJOS = ['pestanas', '
 const TODOS = '*';
 
 window.DATOS = {
-  version: '0.8.4',
+  version: '0.8.5',
   profesionalPorDefecto: 'Andrea',             // sale ya escrito en la revisión del cuestionario (se puede cambiar)
   centros: {
     deseu: {
@@ -332,7 +332,7 @@ window.DATOS = {
   // ---------- Consentimientos ----------
   consentimientos: {
     datos: { titulo: 'Tratamiento de tus datos (obligatorio)', obligatorio: true,
-      texto: 'Responsable: Orixe Centro Deportivo SLU (De Seu by Orixe Benestar), CIF B22786149, Rúa do Grove 2, bajo, 36209 Vigo. Finalidad: gestionar tu ficha, tus citas y el seguimiento de tus tratamientos, y avisarte de tus citas por WhatsApp o correo electrónico. Base legal: tu consentimiento explícito (los datos de salud son una categoría especial, art. 9 RGPD) y la prestación del servicio que contratas. Tus datos de salud se usan solo para valorar si un tratamiento es adecuado para ti y nunca salen del centro: se guardan en la tablet y en copias de seguridad cifradas. Para gestionar las citas y los avisos usamos proveedores que tratan tus datos de contacto por cuenta nuestra y con contrato: Bookitit (agenda de citas), Google (correo y conexión con la agenda) y WhatsApp (mensajes). El consentimiento firmado se guarda en el Drive del centro. No cedemos tus datos a nadie más. Puedes acceder, rectificar, suprimir, oponerte, limitar y portar tus datos escribiendo al centro, y reclamar ante la Agencia Española de Protección de Datos.' },
+      texto: 'Responsable: Orixe Centro Deportivo SLU (De Seu by Orixe Benestar), CIF B22786149, Rúa do Grove 2, bajo, 36209 Vigo. Finalidad: gestionar tu ficha, tus citas, tus facturas y el seguimiento de tus tratamientos, y avisarte de tus citas por WhatsApp o correo electrónico. Base legal: tu consentimiento explícito (los datos de salud son una categoría especial, art. 9 RGPD) y la prestación del servicio que contratas. Tus datos de salud se usan solo para valorar si un tratamiento es adecuado para ti y nunca salen del centro: se guardan en la tablet y en copias de seguridad cifradas. Para gestionar las citas y los avisos usamos proveedores que tratan tus datos de contacto e identificación (nombre, DNI, móvil y correo) por cuenta nuestra y con contrato: Bookitit (agenda de citas), Google (correo y conexión con la agenda) y WhatsApp (mensajes). El consentimiento firmado se guarda en el Drive del centro. No cedemos tus datos a nadie más. Puedes acceder, rectificar, suprimir, oponerte, limitar y portar tus datos escribiendo al centro, y reclamar ante la Agencia Española de Protección de Datos.' },
     veracidad: { titulo: 'Veracidad de la información (obligatorio)', obligatorio: true,
       texto: 'Declaro que la información que he dado es cierta y completa, y que avisaré antes de cada sesión si cambia algo (embarazo, medicación, sol, otros tratamientos).' },
     laser: { titulo: 'Depilación láser SHR: información y riesgos', grupo: 'laser', obligatorio: true,

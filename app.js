@@ -272,7 +272,7 @@ async function apuntarMejora() {
   await DB.fijar('mejoras', lista); avisar('Mejora apuntada. ¡Gracias!');
 }
 function nuevaClienta() {
-  return { id: DB.id(), nombre: '', apellidos: '', telefono: '', email: '', nacimiento: '', origen: '', notas: '', servicios: [],
+  return { id: DB.id(), nombre: '', apellidos: '', dni: '', telefono: '', email: '', nacimiento: '', origen: '', notas: '', servicios: [],
     salud: {}, fototipo: { r: [] }, consent: { datos: false, veracidad: false, fotos: false, comunicaciones: false, redes: 'No' }, firma: null,
     sinCorreo: false, condicion: { pct: 0, motivo: '' }, promos: { acepta: false, temas: [], canales: ['whatsapp'] },
     creada: new Date().toISOString(), valoracion: { inicio: new Date().toISOString() }, nueva: true };
@@ -288,14 +288,66 @@ async function guardarClienta(silencioso) {
   const c = S.clienta;
   const falta = !c.nombre.trim() ? 'Falta el nombre' : !(c.apellidos || '').trim() ? 'Faltan los apellidos'
     : !telValido(c.telefono) ? 'Falta un WhatsApp válido (9 números, o con prefijo de país)'
-    : (!c.sinCorreo && !correoValido(c.email)) ? 'Falta un correo válido (o marca «No tiene correo»)' : '';
+    : (!c.sinCorreo && !correoValido(c.email)) ? 'Falta un correo válido (o marca «No tiene correo»)'
+    : (c.dni = limpiarDni(c.dni)) && !dniValido(c.dni) ? 'El DNI o NIE no es correcto (revisa los números y la letra)'
+    : !c.dni && exigeDni(c, silencioso) ? 'Falta el DNI o NIE (obligatorio para facturar)' : '';
   if (falta) { avisar(falta); if (!S.modoClienta) { S.pestana = 'datos'; pantallaFicha(); } return false; }
   c.busqueda = normal(`${c.nombre} ${c.apellidos} ${c.telefono} ${c.email}`);
   c.actualizada = new Date().toISOString();
   delete c.nueva;
   await DB.guardar('clientas', c);
   if (!silencioso) avisar('Ficha guardada');
+  enlazarBookitit(c);   // en segundo plano: no frena el guardado
   return true;
+}
+// ---------- DNI y enlace con Bookitit ----------
+// El DNI es obligatorio en las clientas nuevas (facturación). Las importadas de Bookitit ya lo tienen allí: se trae al enlazarlas.
+const exigeDni = (c, silencioso) => !c.bookititId && !c.importada && (c.nueva || !silencioso || S.modoClienta);
+const limpiarDni = t => String(t || '').toUpperCase().replace(/[\s.-]/g, '');
+function dniValido(t) {
+  const d = limpiarDni(t), m = /^([XYZ]?)(\d{7,8})([A-Z])$/.exec(d); if (!m) return false;
+  if (m[1] ? m[2].length !== 7 : m[2].length !== 8) return false;
+  const n = +(('XYZ'.indexOf(m[1]) >= 0 ? 'XYZ'.indexOf(m[1]) : '') + m[2]);
+  return 'TRWAGMYFPDXBNJZSQVHLCKE'[n % 23] === m[3];
+}
+const datosBk = c => ({ ref: c.id, nombre: c.nombre.trim(), apellidos: (c.apellidos || '').trim(), dni: c.dni || '', movil: limpiarTel(c.telefono), email: c.sinCorreo ? '' : (c.email || '').trim(), crear: !!c.dni });
+// Aplica la respuesta del programa de Google a la ficha. Devuelve el texto para el aviso (o '' si no hay nada que decir).
+function aplicarBk(c, r) {
+  if (r.estado === 'enlazada' || r.estado === 'creada') {
+    c.bookititId = r.id; if (!c.dni && r.dni && dniValido(r.dni)) c.dni = limpiarDni(r.dni); delete c.bkAviso;
+    return r.estado === 'creada' ? 'Clienta creada también en Bookitit' : '';
+  }
+  if (r.estado === 'otra') { c.bkAviso = `En Bookitit ese ${({ document: 'DNI', cellphone: 'móvil', email: 'correo' })[r.campo] || 'dato'} es de «${r.nombreBk}». Revísalo en Bookitit; no se ha creado nada.`; return c.bkAviso; }
+  if (r.estado === 'no') { c.bkBuscada = new Date().toISOString(); return ''; }
+  return r.error ? 'Bookitit: ' + r.error : '';
+}
+async function llamarBk(lista) {
+  const url = await DB.ajuste('correoScript'), token = await DB.ajuste('correoToken');
+  if (!url) return null;
+  const r = await fetch(url, { method: 'POST', body: JSON.stringify({ token, accion: 'clientas', lista }) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error === 'clave' ? 'La «Clave secreta» de Ajustes no coincide con la del programa de Google' : (j.error || 'No se pudo hablar con Bookitit'));
+  if (!Array.isArray(j.res)) throw new Error('Hay que actualizar el programa de Google (falta la parte de clientas)');
+  return j.res;
+}
+let enlazando = new Set();
+// Relee la ficha antes de guardar, para no pisar cambios hechos mientras Bookitit respondía.
+async function guardarBk(id, r) {
+  const fresca = await DB.una('clientas', id); if (!fresca) return '';
+  const txt = aplicarBk(fresca, r); await DB.guardar('clientas', fresca);
+  if (S.clienta?.id === id) ['bookititId', 'dni', 'bkAviso', 'bkBuscada'].forEach(k => { if (fresca[k] === undefined) delete S.clienta[k]; else S.clienta[k] = fresca[k]; });
+  return txt;
+}
+async function enlazarBookitit(c) {
+  if (c.bookititId || c.bkAviso || enlazando.has(c.id) || !navigator.onLine) return;
+  if (!c.dni && c.bkBuscada && Date.now() - Date.parse(c.bkBuscada) < 7 * 864e5) return;   // ya se buscó hace poco y no estaba
+  enlazando.add(c.id);
+  try {
+    const res = await llamarBk([datosBk(c)]); if (!res) return;
+    const txt = await guardarBk(c.id, res[0] || {});
+    if (txt && !S.modoClienta) avisar(txt);
+  } catch (e) { if (!S.modoClienta) avisar('Bookitit: ' + e.message); }
+  finally { enlazando.delete(c.id); }
 }
 async function pantallaFicha() {
   S.pantalla = 'ficha';
@@ -352,6 +404,10 @@ function vistaDatos(c) {
   return `<section class="tarjeta">
     <div class="rejilla">
       ${campo('nombre', 'Nombre *', 'text', 'autocomplete="off"')}${campo('apellidos', 'Apellidos *', 'text', 'autocomplete="off"')}
+      ${campo('dni', c.importada && !c.dni ? (c.bkBuscada ? 'DNI o NIE (no está en Bookitit: pídeselo)' : 'DNI o NIE (se trae de Bookitit)') : 'DNI o NIE * (para facturar)', 'text', 'autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"')}
+      <div class="campo"><span>Bookitit</span><div style="padding-top:8px">${c.bookititId ? '<span class="etiqueta ok">✓ Enlazada con Bookitit</span>'
+        : c.bkAviso ? `<span class="etiqueta">${esc(c.bkAviso)}</span> <button class="btn sec" data-a="bk-reintentar">Ya está revisado, reintentar</button>`
+        : '<span style="color:var(--suave)">Aún no enlazada: se hace sola al guardar.</span>'}</div></div>
       ${campo('telefono', 'WhatsApp *', 'tel')}${campo('email', 'Correo * (para el presupuesto)', 'email')}
       <label class="campo"><span>Fecha de nacimiento${e != null ? ` · ${e} años` : ''}</span><input type="date" data-f="nacimiento" value="${esc(c.nacimiento)}"></label>
       <label class="campo"><span>¿Cómo nos conociste?</span><select data-f="origen">
@@ -499,6 +555,7 @@ async function manejarFicha(e) {
   if (t.dataset.dtorap !== undefined && S.presu) { S.presu.dto = { tipo: '%', valor: +t.dataset.pct, motivo: t.dataset.dtorap }; S.presu.cambiado = true; const y = scrollY; await pantallaFicha(); return scrollTo(0, y); }
   const a = t.dataset.a;
   if (a === 'inicio') { if (!c.nueva) await guardarClienta(true); return pantallaInicio(); }
+  if (a === 'bk-reintentar') { delete c.bkAviso; delete c.bkBuscada; if (await guardarClienta(true)) avisar('Buscando en Bookitit…'); return pantallaFicha(); }
   if (a === 'bloquear' || a === 'mejora') return acciones(a);
   if (['nuevo-presu', 'cerrar-presu', 'add-linea', 'add-libre', 'estado-presu', 'imprimir-presu', 'whatsapp-presu', 'guardar-presu', 'enviar-presu'].includes(a)) return accionPresupuesto(a, t);
   if (a === 'baja-promos') {
@@ -1204,10 +1261,14 @@ async function pantallaCopias() {
       <button class="btn" data-a="guardar-correo">Guardar</button></section>
     <section class="tarjeta"><h2>Importar clientas de Bookitit</h2>
       <p>Elige el archivo exportado de Bookitit (Clientes → Exportar, formato CSV). Se lee aquí, en la tablet: no se envía a ningún sitio.</p>
-      <p style="color:var(--suave);font-size:.9rem">Se importan nombre, apellidos, móvil y correo. <b>No</b> se importan el DNI (no hace falta) ni las respuestas de salud (cada clienta rellena el cuestionario y firma en su primera visita). Los duplicados se juntan y no se repite a nadie que ya esté en la app.</p>
+      <p style="color:var(--suave);font-size:.9rem">Se importan nombre, apellidos, móvil y correo. El DNI no se lee del archivo: se trae directamente de Bookitit con el botón «Enlazar con Bookitit». Tampoco se importan las respuestas de salud (cada clienta rellena el cuestionario y firma en su primera visita). Los duplicados se juntan y no se repite a nadie que ya esté en la app.</p>
       <label class="campo"><span>Archivo .csv</span><input type="file" id="csvbk" accept=".csv,text/csv,text/plain"></label>
       <button class="btn" data-a="leer-csv">Revisar el archivo</button>
       <div id="resimport"></div></section>
+    <section class="tarjeta"><h2>Enlazar las clientas con Bookitit</h2>
+      <p>Busca en Bookitit a las clientas de la app que aún no están enlazadas (por DNI, móvil o correo) y trae su DNI. Las que se dieron de alta en la app con DNI y no están en Bookitit, se crean allí. Nunca se envían datos de salud.</p>
+      <p style="color:var(--suave);font-size:.9rem">Tarda unos minutos. Deja la tablet encendida y en esta pantalla hasta que termine.</p>
+      <button class="btn" data-a="bk-enlazar">Enlazar con Bookitit</button><div id="resbk"></div></section>
     <section class="tarjeta"><h2>Hacer copia</h2>
       <p>Crea un archivo <b>cifrado</b> con todas las fichas, sesiones y fotos de ${esc(centro().nombre)}. Sin la contraseña no se puede abrir. Guárdalo en el Drive del centro.</p>
       <p style="color:var(--suave)">Última copia: ${ultima ? fecha(ultima) : 'ninguna'}. Recomendado: una vez por semana.</p>
@@ -1231,6 +1292,28 @@ async function pantallaCopias() {
     if (a === 'guardar-correo') {
       await DB.fijar('correoScript', document.getElementById('cs').value.trim()); await DB.fijar('correoToken', document.getElementById('ct').value.trim());
       await DB.fijar('envioAuto', document.getElementById('ea').checked); return avisar('Envío de correo guardado');
+    }
+    if (a === 'bk-enlazar') {
+      const out = document.getElementById('resbk'), todas = (await DB.todas('clientas')).filter(c => !c.bookititId && !c.bkAviso);
+      if (!todas.length) { out.innerHTML = '<div class="nota">Todas las clientas ya están enlazadas.</div>'; return; }
+      t.disabled = true; let n = { enl: 0, cre: 0, otra: 0, no: 0, err: 0 }, ultimoError = '';
+      for (let i = 0; i < todas.length; i += 10) {
+        out.innerHTML = `<div class="nota">Enlazando… ${i} de ${todas.length}</div>`;
+        const grupo = todas.slice(i, i + 10);
+        try {
+          const res = await llamarBk(grupo.map(datosBk));
+          if (!res) { out.innerHTML = '<div class="nota">Falta configurar el programa de Google arriba.</div>'; t.disabled = false; return; }
+          for (let k = 0; k < grupo.length; k++) {
+            const r = res[k] || {}; await guardarBk(grupo[k].id, r);
+            if (r.estado === 'enlazada') n.enl++; else if (r.estado === 'creada') n.cre++; else if (r.estado === 'otra') n.otra++; else if (r.estado === 'no') n.no++; else { n.err++; ultimoError = r.error || ''; }
+          }
+        } catch (e) { out.innerHTML = `<div class="nota">Se ha parado: ${esc(e.message)}</div>`; t.disabled = false; return; }
+      }
+      out.innerHTML = `<div class="nota" style="margin-top:14px"><b>${n.enl}</b> enlazadas (con su DNI) · <b>${n.cre}</b> creadas en Bookitit<br>
+        ${n.otra ? `<b>${n.otra}</b> con un dato que en Bookitit es de otra persona: abre su ficha para verlo.<br>` : ''}
+        ${n.no ? `<b>${n.no}</b> no están en Bookitit y no tienen DNI: pídeselo cuando vengan y apúntalo en su ficha.<br>` : ''}
+        ${n.err ? `<b>${n.err}</b> con error${ultimoError ? ': ' + esc(ultimoError) : ''}.` : ''}</div>`;
+      t.disabled = false; return;
     }
     if (a === 'leer-csv') {
       const f = document.getElementById('csvbk').files[0]; if (!f) return avisar('Elige el archivo');
@@ -1427,6 +1510,7 @@ async function modoClienta(paso = 0) {
     const campo = (f, t, tipo = 'text', extra = '') => `<label class="campo"><span>${t}</span><input type="${tipo}" data-f="${f}" value="${esc(c[f])}" ${extra}></label>`;
     cuerpo = `<h1>Hola, <em class="cur">bienvenida</em></h1><p>Antes de empezar necesitamos unos datos. Tardarás unos 5 minutos.</p>
       <div class="rejilla">${campo('nombre', 'Nombre *', 'text', 'autocomplete="off"')}${campo('apellidos', 'Apellidos *', 'text', 'autocomplete="off"')}
+      ${campo('dni', 'DNI o NIE * (para tu factura)', 'text', 'autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"')}
       ${campo('telefono', 'WhatsApp * (para avisarte de tus citas)', 'tel', 'inputmode="tel"')}${campo('email', 'Correo electrónico * (para enviarte tu presupuesto)', 'email', 'autocomplete="off" inputmode="email"')}
       ${campo('nacimiento', 'Fecha de nacimiento', 'date')}
       <label class="campo"><span>¿Cómo nos conociste?</span><select data-f="origen">${['', 'Instagram', 'Recomendación', 'Pasaba por Coia', 'Google', 'Orixe', 'Otro'].map(o => `<option ${c.origen === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label></div>
@@ -1512,6 +1596,9 @@ async function modoClienta(paso = 0) {
     // Validación de cada paso
     if (id === 'datos') {
       if (!c.nombre.trim() || !c.apellidos.trim()) return error('Escribe tu nombre y tus apellidos.');
+      c.dni = limpiarDni(c.dni);
+      if (!c.dni && exigeDni(c)) return error('Escribe tu DNI o NIE (lo necesitamos para la factura).');
+      if (c.dni && !dniValido(c.dni)) return error('Revisa el DNI o NIE: los números o la letra no cuadran.');
       if (!telValido(c.telefono)) return error('Escribe tu número de WhatsApp (9 números).');
       if (!c.sinCorreo && !correoValido(c.email)) return error('Revisa el correo electrónico (o marca «No tengo correo»).');
     }
