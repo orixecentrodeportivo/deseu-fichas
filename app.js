@@ -1864,6 +1864,18 @@ async function calcularRecordatorios() {
   const out = [], sinPermiso = new Set();
   for (const c of clientas) {
     const suyas = sesiones.filter(s => s.clientaId === c.id).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    // Reseña en Google: una sola vez por clienta, al día siguiente de su sesión número N (sin contar las pruebas de parche).
+    const NR = centro().resenaSesion, reales = suyas.filter(s => s.datos?.parcheo !== 'si');
+    if (centro().resenas && NR && reales.length >= NR) {
+      const s3 = reales[NR - 1], clave = c.id + '|resena', st = estado[clave];
+      if (!(st && (st.estado === 'hecho' || st.estado === 'descartado'))) {
+        let vence = masDias(s3.fecha, 1); if (st?.estado === 'pospuesto' && st.hasta > vence) vence = st.hasta;
+        if (!c.consent?.comunicaciones) sinPermiso.add(c.id);
+        out.push({ clave, c, servicio: s3.servicio, zona: '', tipo: 'resena', vence, permiso: !!c.consent?.comunicaciones,
+          texto: `Hizo su sesión número ${NR} el ${fecha(s3.fecha)}. Buen momento para pedirle una reseña en Google.`,
+          ev: 'Se pide a todas las clientas por igual en la misma sesión, sin regalos ni descuentos a cambio y sin filtrar a quién: es lo que permiten las normas de Google.' });
+      }
+    }
     const grupos = {};
     for (const s of suyas) { const k = s.servicio + (s.servicio === 'laser' ? '|' + (s.datos.zona || '') : ''); (grupos[k] ||= []).push(s); }
     for (const [k, lista] of Object.entries(grupos)) {
@@ -1903,6 +1915,7 @@ async function calcularRecordatorios() {
   return { lista: out, hoy: hoyIso, sinPermiso: sinPermiso.size };
 }
 function mensajeRecordatorio(r) {
+  if (r.tipo === 'resena') return `Hola, ${r.c.nombre} 👋 Soy de De Seu. Gracias por confiar en nosotras estas sesiones. ¿Nos cuentas en Google qué tal tu experiencia? Solo es un minuto y nos ayuda muchísimo:\n${centro().resenas}\n\n¡Gracias! 💛`;
   const n = r.c.nombre, sv = nomServ(r.servicio).toLowerCase() + (r.zona ? ` (${r.zona.toLowerCase()})` : '');
   if (r.servicio === 'laser' && r.ventana) return `Hola, ${n} 👋 Soy de De Seu. Del ${fecha(r.ventana[0])} al ${fecha(r.ventana[1])} tenemos el láser en el centro. ¿Te reservo para tu sesión de ${sv}?`;
   if (r.tipo === 'seguir') return `Hola, ${n} 👋 Soy de De Seu. Te toca la siguiente sesión de ${sv}. ¿Te busco hueco esta semana?`;
@@ -1917,7 +1930,7 @@ async function contarRecordatoriosHoy() {
 async function pantallaRecordatorios() {
   const { lista, sinPermiso } = await calcularRecordatorios(), h = new Date().toISOString(), en14 = masDias(h, 14);
   const item = r => `<li class="recor ${r.permiso ? '' : 'sinpermiso'}"><div style="flex:1"><b>${esc(r.c.nombre)} ${esc(r.c.apellidos)}</b> · ${esc(nomServ(r.servicio))}${r.zona ? ' · ' + esc(r.zona) : ''}
-      <span class="etiqueta">${r.tipo === 'seguir' ? 'Siguiente sesión' : 'Mantenimiento'}</span><br>
+      <span class="etiqueta">${r.tipo === 'seguir' ? 'Siguiente sesión' : r.tipo === 'resena' ? '⭐ Reseña Google' : 'Mantenimiento'}</span><br>
       <span class="det">${esc(r.texto)} Recordar: ${fecha(r.vence)}.</span>
       <details class="ayuda"><summary>¿De dónde sale?</summary><p>${esc(r.ev)}</p></details>
       ${r.permiso ? '' : '<span class="det" style="color:var(--profundo)">Sin permiso para escribirle: díselo en persona cuando venga.</span>'}</div>
@@ -1951,7 +1964,7 @@ async function pantallaRecordatorios() {
       est[r.clave] = { estado: 'hecho', fecha: new Date().toISOString(), via: 'WhatsApp' };
     }
     if (t.dataset.rec === 'mail') {
-      location.href = `mailto:${encodeURIComponent(r.c.email)}?subject=${encodeURIComponent('Tu próxima sesión en De Seu')}&body=${encodeURIComponent(mensajeRecordatorio(r))}`;
+      location.href = `mailto:${encodeURIComponent(r.c.email)}?subject=${encodeURIComponent(r.tipo === 'resena' ? '¿Qué tal tu experiencia en De Seu?' : 'Tu próxima sesión en De Seu')}&body=${encodeURIComponent(mensajeRecordatorio(r))}`;
       est[r.clave] = { estado: 'hecho', fecha: new Date().toISOString(), via: 'correo' };
     }
     if (t.dataset.rec === 'hecho') est[r.clave] = { estado: 'hecho', fecha: new Date().toISOString() };

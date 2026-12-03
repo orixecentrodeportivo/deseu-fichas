@@ -8,11 +8,13 @@ const CIRC = ['preso', 'madero', 'masaje', 'rf_corporal'], OJOS = ['pestanas', '
 const TODOS = '*';
 
 window.DATOS = {
-  version: '0.8.5',
+  version: '0.8.6',
   profesionalPorDefecto: 'Andrea',             // sale ya escrito en la revisión del cuestionario (se puede cambiar)
   centros: {
     deseu: {
       nombre: 'De Seu', sub: 'by Orixe Benestar', direccion: 'Rúa do Grove 2 · Coia · Vigo', whatsapp: '34746075962',
+      // Reseñas: enlace directo a «Escribir una reseña» de la ficha de Google (place_id de De Seu). Se pide tras la sesión número `resenaSesion`.
+      resenas: 'https://search.google.com/local/writereview?placeid=ChIJUfdS1J9jLw0Rs7Zgm4uZunE', resenaSesion: 3,
       servicios: ['valoracion', 'higiene', 'hidratacion', 'rf_facial', 'rf_corporal', 'laser', 'cejas', 'pestanas', 'craneal', 'madero', 'preso', 'masaje'],
       // Fotos de seguimiento: cada zona se fotografía en 5 vistas (de lateral a lateral) para comparar segmento a segmento.
       areas: [{ n: 'Rostro', centro: 'frente' }, { n: 'Cuello y escote', centro: 'frente' }, { n: 'Abdomen y cintura', centro: 'frente' },
