@@ -2014,7 +2014,8 @@ async function pantallaRecordatorios() {
       ${r.permiso ? '' : '<span class="det" style="color:var(--profundo)">Sin permiso para escribirle: díselo en persona cuando venga.</span>'}</div>
     <div class="botones">${r.tipo === 'resena' ? `${!r.pedida && r.permiso && r.c.telefono ? `<button class="btn" data-rec="wa" data-k="${esc(r.clave)}">✓ Enviar WhatsApp</button>` : ''}
       ${!r.pedida ? `<button class="btn sec" data-rec="pedida" data-k="${esc(r.clave)}">✓ Pedida en persona</button>` : ''}
-      <button class="btn ${r.pedida ? '' : 'sec'}" data-rec="escrita" data-k="${esc(r.clave)}">✓✓ Ya la escribió</button></div></li>` : `${r.permiso && r.c.telefono ? `<button class="btn" data-rec="wa" data-k="${esc(r.clave)}">WhatsApp</button>` : ''}
+      <button class="btn ${r.pedida ? '' : 'sec'}" data-rec="escrita" data-k="${esc(r.clave)}">✓✓ Ya la escribió</button>
+      <button class="btn peligro" data-rec="noquiere" data-k="${esc(r.clave)}">Descartar</button></div></li>` : `${r.permiso && r.c.telefono ? `<button class="btn" data-rec="wa" data-k="${esc(r.clave)}">WhatsApp</button>` : ''}
       ${r.permiso && correoValido(r.c.email) ? `<button class="btn sec" data-rec="mail" data-k="${esc(r.clave)}">Correo</button>` : ''}
       <button class="btn sec" data-rec="hecho" data-k="${esc(r.clave)}">Hecho</button>
       <button class="btn sec" data-rec="pos" data-k="${esc(r.clave)}">+7 días</button>
@@ -2049,6 +2050,7 @@ async function pantallaRecordatorios() {
     }
     if (t.dataset.rec === 'pedida') est[r.clave] = { estado: 'pedida', fecha: new Date().toISOString(), via: 'en persona' };
     if (t.dataset.rec === 'escrita') est[r.c.id + '|resena|escrita'] = { estado: 'escrita', fecha: new Date().toISOString() };
+    if (t.dataset.rec === 'noquiere') est[r.c.id + '|resena|escrita'] = { estado: 'descartada', fecha: new Date().toISOString() };   // no quiere: no vuelve a salir
     if (t.dataset.rec === 'hecho') est[r.clave] = { estado: 'hecho', fecha: new Date().toISOString() };
     if (t.dataset.rec === 'pos') est[r.clave] = { estado: 'pospuesto', hasta: masDias((r.vence > h ? r.vence : h), 7) };
     if (t.dataset.rec === 'desc') est[r.clave] = { estado: 'descartado', fecha: new Date().toISOString() };
