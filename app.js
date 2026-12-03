@@ -207,6 +207,12 @@ function panelTriaje(c, compacto) {
 }
 
 // ---------- inicio: lista de clientas ----------
+// Búsqueda: nombre, apellidos, móvil (con o sin espacios o +34), correo o DNI. Varias palabras: tienen que estar todas («maria lopez»).
+function coincideBusqueda(c, f) {
+  const texto = normal(`${c.nombre} ${c.apellidos} ${c.email || ''} ${c.dni || ''}`), tel = (c.telefono || '').replace(/\D/g, '');
+  return f.split(/\s+/).filter(Boolean).every(w => texto.includes(w) || (/^\+?\d[\d\s]*$/.test(w) && w.replace(/\D/g, '').length >= 3 && tel.includes(w.replace(/\D/g, ''))))
+    || (f.replace(/\D/g, '').length >= 6 && /^[+\d\s]+$/.test(f) && tel.includes(f.replace(/\D/g, '').replace(/^34(?=\d{9}$)/, '')));
+}
 async function pantallaInicio(filtro = '') {
   S.clienta = null; S.seleccion = []; S.sesion = null; S.comparando = null; S.presu = null; S.modoClienta = false; S.promo = S.promoVer = null; S.pantalla = 'inicio';
   reintentarEnvios().then(n => { if (n) avisar(`${n} presupuesto(s) pendiente(s) enviado(s)`); });
@@ -214,11 +220,11 @@ async function pantallaInicio(filtro = '') {
   const nRec = await contarRecordatoriosHoy();
   const todas = (await DB.todas('clientas')).sort((a, b) => (b.actualizada || '').localeCompare(a.actualizada || ''));
   const f = normal(filtro);
-  const lista = f ? todas.filter(c => c.busqueda.includes(f)) : todas;
+  const lista = f ? todas.filter(c => coincideBusqueda(c, f)) : todas;
   pintar(`${barra('Clientas')}
   <main>
     <div class="fila" style="margin-bottom:16px">
-      <input type="search" id="buscar" placeholder="Buscar por nombre o teléfono" value="${esc(filtro)}" style="flex:1;min-width:220px">
+      <input type="search" id="buscar" placeholder="Buscar por nombre, apellido, móvil, correo o DNI" value="${esc(filtro)}" style="flex:1;min-width:220px">
       <button class="btn coral grande" data-a="nueva-clienta">+ Nueva · la rellena la clienta</button>
       <button class="btn sec" data-a="nueva">+ Nueva (profesional)</button>
     </div>
