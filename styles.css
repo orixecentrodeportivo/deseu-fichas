@@ -295,7 +295,7 @@ div[style*="text-align:center"] .franjas { margin-left: auto; margin-right: auto
 .chips-momento button.despues.on { background: #FDE2E2; border-color: var(--profundo); color: var(--profundo); }
 .chips-momento button:disabled { opacity: .4; }
 .nota-foto { color: var(--suave); font-size: .92rem; margin: 8px 0; }
-.tira-vistas { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.tira-vistas { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 170px)); gap: 8px; }
 .tira-vistas li { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border: 1px solid var(--linea); border-radius: 12px; color: var(--marino); font-size: .85rem; text-align: center; background: #fff; }
 .tira-vistas b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--coral); color: var(--marino); font-size: .8rem; margin-right: 2px; }
 .picto { display: block; color: var(--marino); flex: none; }
@@ -306,7 +306,7 @@ div[style*="text-align:center"] .franjas { margin-left: auto; margin-right: auto
 .serie-cab { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .falta-txt { color: var(--profundo); font-weight: 600; }
 .peligro-txt { color: var(--profundo) !important; border-color: var(--profundo) !important; }
-.serie-fotos { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.serie-fotos { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 180px)); gap: 8px; }
 .serie-fotos button { position: relative; padding: 0; border: 0; border-radius: 10px; overflow: hidden; aspect-ratio: 3/4; background: #eee; }
 .serie-fotos img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .serie-fotos .pie { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(30,43,69,.8); color: #fff; font-size: .72rem; padding: 3px 6px; }
@@ -314,7 +314,7 @@ div[style*="text-align:center"] .franjas { margin-left: auto; margin-right: auto
 .montaje { background: var(--nacar); border: 1px solid var(--linea); border-radius: 14px; padding: 14px; margin-bottom: 16px; }
 .montaje .mini { display: flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--suave); }
 .montaje .mini select { min-height: 40px; font-size: .9rem; }
-.rejilla-montaje { display: grid; grid-template-columns: 86px repeat(5, 1fr); gap: 8px; margin-top: 12px; align-items: center; }
+.rejilla-montaje { display: grid; grid-template-columns: 86px repeat(var(--n, 5), minmax(0, 240px)); gap: 8px; margin-top: 12px; align-items: center; }
 .rejilla-montaje .cab { display: flex; flex-direction: column; align-items: center; font-size: .78rem; color: var(--marino); text-align: center; }
 .rejilla-montaje .fila-rot { font: 700 .8rem 'DM Sans', sans-serif; letter-spacing: .08em; text-align: center; }
 .rejilla-montaje .fila-rot.antes { color: var(--suave); } .rejilla-montaje .fila-rot.despues { color: var(--profundo); }
@@ -333,7 +333,7 @@ div[style*="text-align:center"] .franjas { margin-left: auto; margin-right: auto
 .camara .info .picto { color: #fff; display: inline-block; vertical-align: middle; margin-left: 8px; }
 .camara .flash { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(30,43,69,.85); color: #fff; padding: 14px 24px; border-radius: 14px; font: 700 1.2rem 'DM Sans', sans-serif; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .camara .flash.ver { opacity: 1; }
-@media (max-width: 760px) { .tira-vistas, .serie-fotos { gap: 4px; } .rejilla-montaje { grid-template-columns: 56px repeat(5, 1fr); gap: 4px; } .camara .pasos-cam span { display: none; } }
+@media (max-width: 760px) { .tira-vistas, .serie-fotos { gap: 4px; } .rejilla-montaje { grid-template-columns: 56px repeat(var(--n, 5), 1fr); gap: 4px; } .camara .pasos-cam span { display: none; } }
 /* v0.7.3 · respuesta inmediata al tocar el teclado del PIN */
 .teclado button:active { background: var(--niebla); transform: scale(.96); }
 .teclado button { transition: none; -webkit-user-select: none; }

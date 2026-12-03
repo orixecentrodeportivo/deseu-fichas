@@ -729,11 +729,19 @@ function enviarCuidados(grupo) {
 }
 
 // ---------- fotos ----------
-// v0.7: cada zona se fotografía en una SERIE de 5 vistas (lateral izq., medio izq., frente/espalda, medio dcho., lateral dcho.).
+// v0.7: cada zona se fotografía en una SERIE de vistas. v0.8.7: cuántas y cuáles depende de la zona (datos.js → areas).
 // Cada foto guarda { serie, area, vista, momento: 'antes' | 'despues' }. El montaje antes/después lo hace la app sola.
 const areasFoto = () => centro().areas || [];
 const areaFoto = n => areasFoto().find(a => a.n === n) || { n, centro: 'frente' };
-const vistasDe = area => D.vistasFoto[areaFoto(area).centro] || D.vistasFoto.frente;
+// v0.8.7: cada zona tiene sus propias vistas (2 para pestañas, 5 para el rostro…). Sin lista, las 5 de siempre.
+const vistasDe = area => { const a = areaFoto(area); return a.vistas ? a.vistas.map(id => ({ id, ...D.vistasCat[id] })) : (D.vistasFoto[a.centro] || D.vistasFoto.frente); };
+// Posición de una foto guardada dentro de las vistas actuales de su zona (las antiguas solo guardaban el número de 5).
+function posVista(f) {
+  const vid = f.vid || (D.vistasFoto[areaFoto(f.area).centro] || D.vistasFoto.frente)[f.vista]?.id;
+  return vistasDe(f.area).findIndex(v => v.id === vid);
+}
+// Zonas recomendadas para los servicios de la clienta, primero.
+const areasPara = servs => { const r = areasFoto().filter(a => (a.servicios || []).some(x => servs.includes(x))); return { rec: r, resto: areasFoto().filter(a => !r.includes(a)) }; };
 
 // Pictograma de lo que se verá en la pantalla: cabeza y hombros girados según la vista (0 = de frente, ±90 = perfil, 180 = de espaldas).
 function picto(ang, tam = 54) {
@@ -758,7 +766,7 @@ function seriesDe(fotos) {
   const m = {};
   for (const f of fotos) if (f.serie) {
     const s = (m[f.serie] ||= { id: f.serie, area: f.area, servicio: f.servicio, momento: f.momento, fecha: f.fechaSerie || f.fecha, fotos: [] });
-    s.fotos[f.vista] = f;
+    const i = posVista(f); if (i >= 0) s.fotos[i] = f;
   }
   return Object.values(m).sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
@@ -788,16 +796,20 @@ async function vistaFotos(c) {
   const refAntes = deArea.filter(s => s.momento === 'antes').at(-1);
   html += `<section class="tarjeta no-imprimir"><h2>Nueva serie de fotos</h2>
     <p class="paso-foto"><b>1.</b> ¿Qué zona?</p>
-    <div class="chips-areas">${areasFoto().map(a => `<button data-farea="${esc(a.n)}" class="${a.n === area ? 'on' : ''}">${esc(a.n)}</button>`).join('')}</div>
+    ${(() => { const { rec, resto } = areasPara(servs), chip = a => `<button data-farea="${esc(a.n)}" class="${a.n === area ? 'on' : ''}">${esc(a.n)} <small>· ${a.vistas?.length || 5}</small></button>`;
+      return rec.length ? `<p class="nota-foto" style="margin:0 0 6px">Para sus tratamientos:</p><div class="chips-areas">${rec.map(chip).join('')}</div>
+        <details ${resto.some(a => a.n === area) ? 'open' : ''}><summary class="nota-foto">Otras zonas</summary><div class="chips-areas">${resto.map(chip).join('')}</div></details>`
+        : `<div class="chips-areas">${areasFoto().map(chip).join('')}</div>`; })()}
     ${area ? `<p class="paso-foto"><b>2.</b> ¿Es el antes o el después?</p>
       <div class="chips-momento"><button data-fmom="antes" class="antes ${momento === 'antes' ? 'on' : ''}">ANTES</button>
         <button data-fmom="despues" class="despues ${momento === 'despues' ? 'on' : ''}" ${hayAntes ? '' : 'disabled'}>DESPUÉS</button></div>
       <p class="nota-foto">${momento === 'despues' && refAntes ? `Se comparará con el antes del <b>${fecha(refAntes.fecha)}</b>. En la cámara verás esa foto en transparencia para repetir la postura.`
         : hayAntes ? 'Empieza un tratamiento nuevo: esta serie será el nuevo punto de partida.' : 'Primera serie de esta zona: será el punto de partida.'}</p>
-      <p class="paso-foto"><b>3.</b> Las 5 fotos, en este orden:</p>
-      <ol class="tira-vistas">${vistasDe(area).map((v, i) => `<li>${picto(v.ang)}<span><b>${i + 1}</b> ${esc(v.corto)}</span></li>`).join('')}</ol>
+      <p class="paso-foto"><b>3.</b> ${vistasDe(area).length === 1 ? 'Una foto:' : `Las ${vistasDe(area).length} fotos, en este orden:`}</p>
+      ${areaFoto(area).por ? `<p class="nota-foto">Por qué estas: ${esc(areaFoto(area).por)}</p>` : ''}
+      <ol class="tira-vistas" style="--n:${vistasDe(area).length}">${vistasDe(area).map((v, i) => `<li>${picto(v.ang)}<span><b>${i + 1}</b> ${esc(v.corto)}</span></li>`).join('')}</ol>
       <div class="fila"><label class="campo" style="min-width:260px"><span>Servicio</span><select id="fservicio">${servs.map(s => `<option>${esc(nomServ(s))}</option>`).join('')}</select></label>
-        <span class="espacio"></span><button class="btn coral grande" data-a="empezar-serie">📷 Empezar · 5 fotos</button></div>`
+        <span class="espacio"></span><button class="btn coral grande" data-a="empezar-serie">📷 Empezar · ${vistasDe(area).length} foto${vistasDe(area).length > 1 ? 's' : ''}</button></div>`
     : '<p class="nota-foto">Toca la zona. La app te irá diciendo cada foto y hará el montaje sola.</p>'}
   </section>`;
 
@@ -812,7 +824,7 @@ async function vistaFotos(c) {
       html += `<div class="montaje"><div class="fila" style="gap:10px"><h3 style="margin:0">Antes y <em class="cur">después</em> · montaje automático</h3><span class="espacio"></span>
           <label class="mini">Antes <select data-msel="antes" data-marea="${esc(a)}">${opt(par.de, par.antes.id)}</select></label>
           <label class="mini">Después <select data-msel="despues" data-marea="${esc(a)}">${opt(par.de, par.despues.id)}</select></label></div>
-        <div class="rejilla-montaje">
+        <div class="rejilla-montaje" style="--n:${vs.length}">
           <span></span>${vs.map((v, i) => { const ok = par.antes.fotos[i] && par.despues.fotos[i], on = (S.selVistas?.[a] || []).includes(i);
             return `<button type="button" class="cab elegir ${on ? 'on' : ''}" data-elegir="${esc(a)}" data-vista="${i}" ${ok ? '' : 'disabled'}>${picto(v.ang, 34)}${esc(v.corto)}<span class="marca">${on ? '✓ Elegida' : 'Elegir'}</span></button>`; }).join('')}
           <span class="fila-rot antes">ANTES<br><small>${fecha(par.antes.fecha)}</small></span>
@@ -834,7 +846,7 @@ async function vistaFotos(c) {
           <b>${fecha(s.fecha)}</b> · ${esc(s.servicio)}${faltan ? ` · <span class="falta-txt">faltan ${faltan}</span>` : ' · ✓ completa'}<span class="espacio"></span>
           ${faltan ? `<button class="btn coral" style="min-height:40px;padding:4px 16px" data-completar="${s.id}">📷 Completar</button>` : ''}
           <button class="btn sec peligro-txt" style="min-height:40px;padding:4px 14px" data-borrarserie="${s.id}">Borrar</button></div>
-        <div class="serie-fotos">${vs.map((v, i) => s.fotos[i]
+        <div class="serie-fotos" style="--n:${vs.length}">${vs.map((v, i) => s.fotos[i]
           ? `<button data-rehacer="${s.id}" data-vista="${i}" title="Repetir ${esc(v.n)}"><img src="${url(s.fotos[i].blob)}" alt="${esc(a)} ${esc(v.n)} ${fecha(s.fecha)}" loading="lazy"><span class="pie">${i + 1} · ${esc(v.corto)}</span></button>`
           : `<button class="hueco" data-rehacer="${s.id}" data-vista="${i}">${picto(v.ang, 40)}<span>${i + 1} · ${esc(v.corto)}<br>Falta</span></button>`).join('')}</div></div>`;
     }).join('')}</section>`;
@@ -878,7 +890,7 @@ async function compararVista(area, i) {
   S.comparando = [par.antes.fotos[i], par.despues.fotos[i]];
   await pantallaFicha(); document.getElementById('comp')?.scrollIntoView({ block: 'center' });
 }
-const etiquetaFoto = f => f.serie ? `${f.area} · ${vistasDe(f.area)[f.vista]?.n || ''}` : f.zona;
+const etiquetaFoto = f => f.serie ? `${f.area} · ${vistasDe(f.area)[posVista(f)]?.n || ''}` : f.zona;
 function vistaComparar() {
   const [a, b] = S.comparando;
   return `<section class="tarjeta no-imprimir"><div class="fila"><h2 style="margin:0">Antes y <em class="cur">después</em></h2><span class="espacio"></span>
@@ -929,20 +941,20 @@ async function imagenComparacion(a, b) {
 }
 async function imagenMontaje(area, par) {
   const vs = vistasDe(area), L = await lienzo('Antes y después', `${par.despues.servicio} · ${area}`), { g, W } = L;
-  const w = 204, h = 272, gap = 6, x0 = (W - (5 * w + 4 * gap)) / 2;
-  const filas = [[par.antes, 'ANTES', 350], [par.despues, 'DESPUÉS', 730]];
+  const n = vs.length, gap = 6, w = Math.min(285, Math.floor((W - 80 - (n - 1) * gap) / n)), h = Math.round(w * 4 / 3), x0 = (W - (n * w + (n - 1) * gap)) / 2;
+  const y2 = 350 + h + 80, filas = [[par.antes, 'ANTES', 350], [par.despues, 'DESPUÉS', y2]];
   for (const [s, rot, y] of filas) {
     g.textAlign = 'left'; g.font = '700 24px "DM Sans"'; g.fillStyle = rot === 'ANTES' ? '#5A6680' : '#B23A48';
     g.fillText(`${rot} · ${fecha(s.fecha)}`, x0, y - 14);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < n; i++) {
       const x = x0 + i * (w + gap);
       if (s.fotos[i]) dibujaFoto(g, await createImageBitmap(s.fotos[i].blob), x, y, w, h);
       else { g.fillStyle = '#EDE6E3'; g.fillRect(x, y, w, h); }
     }
   }
   g.textAlign = 'center'; g.font = '22px "DM Sans"'; g.fillStyle = '#1E2B45';
-  vs.forEach((v, i) => g.fillText(v.corto, x0 + i * (w + gap) + w / 2, 730 + h + 40));
-  return cierreLienzo(L, 730 + h + 100);
+  vs.forEach((v, i) => g.fillText(v.corto, x0 + i * (w + gap) + w / 2, y2 + h + 40));
+  return cierreLienzo(L, y2 + h + 100);
 }
 async function exportarComparacion() {
   const [a, b] = S.comparando, { blob, interno } = await imagenComparacion(a, b);
@@ -1107,7 +1119,7 @@ async function pdfConsentimiento(c) {
 let flujo = null;
 function cerrarCamara() { if (flujo) { flujo.getTracks().forEach(t => t.stop()); flujo = null; } document.querySelector('.camara')?.remove(); }
 
-// Serie de 5: plan = { serie, area, servicio, momento, fechaSerie, pendientes: [índices de vista], ref: serie de referencia }
+// Serie de fotos (2 a 5 según la zona): plan = { serie, area, servicio, momento, fechaSerie, pendientes: [índices de vista], ref: serie de referencia }
 async function empezarSerie() {
   const area = S.fotoArea; if (!area) return avisar('Elige la zona');
   const fotos = await DB.fotosDe(S.clienta.id), series = seriesDe(fotos).filter(s => s.area === area);
@@ -1143,7 +1155,7 @@ async function camaraSerie(plan) {
     capa.querySelector('.pasos-cam').innerHTML = vs.map((x, k) => `<button data-ir="${k}" class="${k === i ? 'actual' : ''} ${plan.hechas[k] ? 'hecha' : ''}">
       ${plan.hechas[k] ? `<img src="${url(plan.hechas[k].blob)}" alt="">` : picto(x.ang, 44)}<span>${k + 1} · ${esc(x.corto)}${plan.hechas[k] ? ' ✓' : ''}</span></button>`).join('');
     capa.querySelector('.info').innerHTML = `<span class="etq-mom ${plan.momento}">${plan.momento === 'antes' ? 'ANTES' : 'DESPUÉS'}</span>
-      <b>Foto ${i + 1} de 5 · ${esc(v.n)}</b>${picto(v.ang, 40)}<br>${esc(v.ins)}${g ? `<br><small>En transparencia: la foto del ${fecha(plan.ref.fecha)}. Haz coincidir la postura.</small>` : ''}`;
+      <b>Foto ${i + 1} de ${vs.length} · ${esc(v.n)}</b>${picto(v.ang, 40)}<br>${esc(v.ins)}${g ? `<br><small>En transparencia: la foto del ${fecha(plan.ref.fecha)}. Haz coincidir la postura.</small>` : ''}`;
     if (g) { fant.src = url(g.blob); fant.style.display = ''; capa.querySelector('.lopac').style.display = ''; }
     else { fant.removeAttribute('src'); fant.style.display = 'none'; capa.querySelector('.lopac').style.display = 'none'; }
     capa.querySelector('[data-cam="repetir"]').style.visibility = ultima != null ? '' : 'hidden';
@@ -1172,14 +1184,14 @@ async function camaraSerie(plan) {
 }
 async function guardarFotoSerie(plan, vista, blob) {
   const prev = plan.hechas[vista]; if (prev) await DB.borrar('fotos', prev.id);
-  const f = { id: DB.id(), clientaId: S.clienta.id, serie: plan.serie, area: plan.area, vista, momento: plan.momento, fechaSerie: plan.fechaSerie,
+  const f = { id: DB.id(), clientaId: S.clienta.id, serie: plan.serie, area: plan.area, vista, vid: vistasDe(plan.area)[vista]?.id, momento: plan.momento, fechaSerie: plan.fechaSerie,
     zona: plan.area, servicio: plan.servicio, fecha: new Date().toISOString(), blob };
   await DB.guardar('fotos', f); return f;
 }
 async function finSerie(plan, completa) {
   await guardarClienta(true); S.pestana = 'fotos'; S.fotoArea = null; S.fotoMomento = null; S.comparando = null;
   const n = Object.keys(plan.hechas).length;
-  avisar(completa ? (plan.momento === 'despues' ? 'Serie completa · montaje antes/después listo' : 'Serie del antes completa') : `Guardadas ${n} de 5. Puedes completarla luego`);
+  avisar(completa ? (plan.momento === 'despues' ? 'Serie completa · montaje antes/después listo' : 'Serie del antes completa') : `Guardadas ${n} de ${vistasDe(plan.area).length}. Puedes completarla luego`);
   await pantallaFicha();
   document.getElementById('area-' + normal(plan.area).replace(/\W+/g, '-'))?.scrollIntoView({ block: 'start' });
 }
@@ -1229,7 +1241,7 @@ function fotoDesdeArchivo(zona, servicio, serie) {
   i.onchange = async () => {
     const f = i.files[0]; if (!f) return;
     const im = await createImageBitmap(f), blob = await recortar34(im, im.width, im.height);
-    if (serie) { serie.plan.hechas[serie.vista] = await guardarFotoSerie(serie.plan, serie.vista, blob); return finSerie(serie.plan, Object.keys(serie.plan.hechas).length === 5); }
+    if (serie) { serie.plan.hechas[serie.vista] = await guardarFotoSerie(serie.plan, serie.vista, blob); return finSerie(serie.plan, Object.keys(serie.plan.hechas).length === vistasDe(serie.plan.area).length); }
     await guardarFoto(blob, zona, servicio);
   };
   if (!serie) avisar('Se abre la cámara del sistema (sin transparencia)');

@@ -8,7 +8,7 @@ const CIRC = ['preso', 'madero', 'masaje', 'rf_corporal'], OJOS = ['pestanas', '
 const TODOS = '*';
 
 window.DATOS = {
-  version: '0.8.6',
+  version: '0.8.7',
   profesionalPorDefecto: 'Andrea',             // sale ya escrito en la revisión del cuestionario (se puede cambiar)
   centros: {
     deseu: {
@@ -16,15 +16,50 @@ window.DATOS = {
       // Reseñas: enlace directo a «Escribir una reseña» de la ficha de Google (place_id de De Seu). Se pide tras la sesión número `resenaSesion`.
       resenas: 'https://search.google.com/local/writereview?placeid=ChIJUfdS1J9jLw0Rs7Zgm4uZunE', resenaSesion: 3,
       servicios: ['valoracion', 'higiene', 'hidratacion', 'rf_facial', 'rf_corporal', 'laser', 'cejas', 'pestanas', 'craneal', 'madero', 'preso', 'masaje'],
-      // Fotos de seguimiento: cada zona se fotografía en 5 vistas (de lateral a lateral) para comparar segmento a segmento.
-      areas: [{ n: 'Rostro', centro: 'frente' }, { n: 'Cuello y escote', centro: 'frente' }, { n: 'Abdomen y cintura', centro: 'frente' },
-        { n: 'Brazos', centro: 'frente' }, { n: 'Piernas (delante)', centro: 'frente' }, { n: 'Glúteos y piernas (detrás)', centro: 'espalda' },
-        { n: 'Espalda', centro: 'espalda' }],
+      // Fotos de seguimiento (v0.8.7): cada zona pide SOLO las vistas que sirven para valorar ese tratamiento.
+      // vistas = ids de D.vistasCat, en el orden del montaje · servicios = para qué tratamientos se recomienda (salen primero)
+      // centro = solo para leer bien las fotos antiguas (antes de v0.8.7 todas las series eran de 5 vistas).
+      areas: [
+        { n: 'Rostro', centro: 'frente', servicios: ['rf_facial', 'higiene', 'hidratacion', 'valoracion'], vistas: ['lat_izq', 'med_izq', 'frente', 'med_dch', 'lat_dch'],
+          por: 'La flacidez y el óvalo se ven de perfil; la textura y las manchas, de frente.' },
+        { n: 'Cuello y escote', centro: 'frente', servicios: ['rf_facial'], vistas: ['lat_izq', 'frente', 'lat_dch'],
+          por: 'De perfil se ve el ángulo de la mandíbula y la papada; de frente, las líneas del cuello y el escote.' },
+        { n: 'Pestañas', centro: 'frente', servicios: ['pestanas'], vistas: ['ojos_frente', 'ojo_perfil'],
+          por: 'De frente se ve si abre la mirada; de perfil, la curva de la pestaña.' },
+        { n: 'Cejas', centro: 'frente', servicios: ['cejas'], vistas: ['cejas_frente', 'cejas_tres'],
+          por: 'De frente se ve la simetría; a tres cuartos, el arco y la densidad.' },
+        { n: 'Abdomen y cintura', centro: 'frente', servicios: ['rf_corporal', 'madero', 'preso'], vistas: ['lat_izq', 'frente', 'lat_dch'],
+          por: 'De perfil se ve el volumen del abdomen; de frente, la cintura.' },
+        { n: 'Brazos', centro: 'frente', servicios: ['rf_corporal', 'madero'], vistas: ['brazos_frente', 'brazos_espalda'],
+          por: 'La flacidez está en la parte de atrás del brazo: con los brazos en cruz se ve de verdad.' },
+        { n: 'Piernas (delante)', centro: 'frente', servicios: ['madero', 'preso', 'rf_corporal'], vistas: ['med_izq', 'frente', 'med_dch'],
+          por: 'Muslos por delante y por los lados (cartucheras), y la forma de la rodilla.' },
+        { n: 'Glúteos y piernas (detrás)', centro: 'espalda', servicios: ['madero', 'preso', 'rf_corporal'], vistas: ['med_izq_post', 'espalda', 'med_dch_post'],
+          por: 'Celulitis y forma del glúteo: de espaldas y girada a cada lado, con la luz de lado.' },
+        { n: 'Espalda', centro: 'espalda', servicios: [], vistas: ['espalda'], por: 'Una vista de espaldas basta.' }],
       // Detalle: una sola foto (zonas pequeñas o láser).
-      zonas: ['Axilas', 'Ingles', 'Labio superior', 'Cejas y mirada', 'Mancha o detalle de piel', 'Otra']
+      zonas: ['Axilas', 'Ingles', 'Labio superior', 'Mancha o detalle de piel', 'Otra']
     }
   },
 
+  // Catálogo de vistas (v0.8.7). Cada zona elige las suyas en `areas`. ang = hacia dónde mira (para el dibujo de la guía).
+  vistasCat: {
+    lat_izq: { n: 'Lateral izquierdo', corto: 'Lateral izq.', ang: -90, ins: 'De perfil: que gire hasta mirar a su derecha. Vemos su lado izquierdo.' },
+    med_izq: { n: 'Medio lado izquierdo', corto: 'Medio izq.', ang: -45, ins: 'Que gire a medio camino hacia su derecha.' },
+    frente: { n: 'De frente', corto: 'Frente', ang: 0, ins: 'Mirando a la cámara, barbilla recta y hombros relajados.' },
+    med_dch: { n: 'Medio lado derecho', corto: 'Medio dcho.', ang: 45, ins: 'Que gire a medio camino hacia su izquierda.' },
+    lat_dch: { n: 'Lateral derecho', corto: 'Lateral dcho.', ang: 90, ins: 'De perfil: que gire hasta mirar a su izquierda. Vemos su lado derecho.' },
+    med_izq_post: { n: 'Medio lado izquierdo (de espaldas)', corto: 'Medio izq.', ang: -135, ins: 'De espaldas, girada a medio camino: vemos su lado izquierdo y la espalda.' },
+    espalda: { n: 'De espaldas', corto: 'Espalda', ang: 180, ins: 'De espaldas a la cámara, brazos relajados.' },
+    med_dch_post: { n: 'Medio lado derecho (de espaldas)', corto: 'Medio dcho.', ang: 135, ins: 'De espaldas, girada a medio camino: vemos su lado derecho y la espalda.' },
+    ojos_frente: { n: 'Ojos de frente', corto: 'Ojos frente', ang: 0, ins: 'Primer plano de los dos ojos, abiertos y mirando a la cámara. Encuadre de las cejas a los pómulos. Sin rímel.' },
+    ojo_perfil: { n: 'Ojo de perfil', corto: 'Ojo perfil', ang: 90, ins: 'Primer plano del ojo derecho de perfil, mirando al frente: tiene que verse la curva de las pestañas.' },
+    cejas_frente: { n: 'Cejas de frente', corto: 'Cejas frente', ang: 0, ins: 'Primer plano de las dos cejas, cara relajada y sin fruncir. Pelo recogido.' },
+    cejas_tres: { n: 'Cejas a tres cuartos', corto: 'Cejas 3/4', ang: 45, ins: 'Que gire a medio camino hacia su izquierda: se ve el arco de la ceja derecha.' },
+    brazos_frente: { n: 'Brazos en cruz, de frente', corto: 'Cruz frente', ang: 0, ins: 'Brazos abiertos en cruz a la altura de los hombros, palmas hacia abajo, relajados.' },
+    brazos_espalda: { n: 'Brazos en cruz, de espaldas', corto: 'Cruz espalda', ang: 180, ins: 'De espaldas, brazos en cruz y relajados (sin apretar): se ve la parte de atrás del brazo.' }
+  },
+  // Vistas de las series antiguas (hasta v0.8.6 todas eran de 5): sirven para colocar bien las fotos guardadas antes.
   // Las 5 vistas de cada serie de fotos, en el orden en que se ven en el montaje (de su lateral izquierdo a su lateral derecho).
   // ang: hacia dónde apunta la nariz vista desde arriba (0 = mira a la cámara, -90 = a la izquierda de la foto, 180 = de espaldas).
   vistasFoto: {
