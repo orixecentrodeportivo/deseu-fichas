@@ -8,7 +8,7 @@ const CIRC = ['preso', 'madero', 'masaje', 'rf_corporal'], OJOS = ['pestanas', '
 const TODOS = '*';
 
 window.DATOS = {
-  version: '0.8.17',
+  version: '0.8.18',
   profesionalPorDefecto: 'Andrea',             // sale ya escrito en la revisión del cuestionario (se puede cambiar)
   centros: {
     deseu: {
@@ -54,7 +54,7 @@ window.DATOS = {
     med_dch_post: { n: 'Medio lado derecho (de espaldas)', corto: 'Medio dcho.', ang: 135, ins: 'De espaldas, girada a medio camino: vemos su lado derecho y la espalda.' },
     ojos_frente: { n: 'Ojos de frente', corto: 'Ojos frente', ang: 0, ins: 'Primer plano de los dos ojos, abiertos y mirando a la cámara. Encuadre de las cejas a los pómulos. Sin rímel.' },
     ojo_perfil: { n: 'Ojo de perfil', corto: 'Ojo perfil', ang: 90, ins: 'Primer plano del ojo derecho de perfil, mirando al frente: tiene que verse la curva de las pestañas.' },
-    cejas_frente: { n: 'Cejas de frente', corto: 'Cejas frente', ang: 0, ins: 'Primer plano de las dos cejas, cara relajada y sin fruncir. Pelo recogido.' },
+    cejas_frente: { n: 'Cejas de frente', corto: 'Cejas frente', ang: 0, ins: 'Primer plano de las dos cejas, cara relajada, sin fruncir el ceño. Pelo recogido.' },
     cejas_tres: { n: 'Cejas a tres cuartos', corto: 'Cejas 3/4', ang: 45, ins: 'Que gire a medio camino hacia su izquierda: se ve el arco de la ceja derecha.' },
     brazos_frente: { n: 'Brazos en cruz, de frente', corto: 'Cruz frente', ang: 0, ins: 'Brazos abiertos en cruz a la altura de los hombros, palmas hacia abajo, relajados.' },
     brazos_espalda: { n: 'Brazos en cruz, de espaldas', corto: 'Cruz espalda', ang: 180, ins: 'De espaldas, brazos en cruz y relajados (sin apretar): se ve la parte de atrás del brazo.' }

@@ -1586,7 +1586,7 @@ async function modoClienta(paso = 0) {
   let cuerpo = '';
   if (id === 'datos') {
     const campo = (f, t, tipo = 'text', extra = '') => `<label class="campo"><span>${t}</span><input type="${tipo}" data-f="${f}" value="${esc(c[f])}" ${extra}></label>`;
-    cuerpo = `<h1>Hola, <em class="cur">bienvenida</em></h1><p>Antes de empezar necesitamos unos datos. Tardarás unos 5 minutos.</p>
+    cuerpo = `<h1>Hola, <em class="cur">te damos la bienvenida</em></h1><p>Antes de empezar necesitamos unos datos. Tardarás unos 5 minutos.</p>
       <div class="rejilla">${campo('nombre', 'Nombre *', 'text', 'autocomplete="off"')}${campo('apellidos', 'Apellidos *', 'text', 'autocomplete="off"')}
       ${campo('dni', 'DNI o NIE * (para tu factura)', 'text', 'autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"')}
       ${campo('telefono', 'WhatsApp * (para avisarte de tus citas)', 'tel', 'inputmode="tel"')}${campo('email', 'Correo electrónico * (para enviarte tu presupuesto)', 'email', 'autocomplete="off" inputmode="email"')}
@@ -2000,8 +2000,8 @@ const SERV_CON_ARTICULO = { valoracion: 'la valoración', higiene: 'la higiene f
   madero: 'la maderoterapia', preso: 'la presoterapia', masaje: 'el masaje' };
 function mensajeResena(r) {
   const n = r.c.nombre.split(' ')[0], sv = SERV_CON_ARTICULO[r.servicio] || 'el tratamiento', link = centro().resenas;
-  if (r.yaPedida) return `Hola, ${n} 🌸\n\nGracias por volver a dedicarte este ratito con nosotras 💛\n\nHace unas semanas te pedimos una reseña y sabemos que con el día a día se olvida (¡nos pasa a todas! 😅). Si te apetece, aquí tienes el enlace otra vez, es un minuto:\n\n👉 ${link}\n\nCon dos líneas sobre cómo te sientes con ${sv} nos ayudas muchísimo ✨\n\nUn abrazo del equipo de De Seu 🫶`;
-  return `Hola, ${n} 💛\n\nYa llevas ${r.nses} sesiones con nosotras y queríamos darte las gracias por regalarte ese ratito para ti 🌿\n\n¿Nos haces un pequeño favor? Una reseña en Google tarda un minuto y hace que más mujeres de Coia y de Vigo nos encuentren ✨\n\nSi no sabes qué poner, cuéntalo con tus palabras: qué te hicimos (${sv}, por ejemplo) y cómo saliste 😊\n\n👉 ${link}\n\n¡Gracias de corazón! 🫶\nEl equipo de De Seu`;
+  if (r.yaPedida) return `Hola, ${n} 🌸\n\nGracias por volver a dedicarte este ratito con nosotras 💛\n\nHace unas semanas te pedimos una reseña y sabemos que con el día a día se olvida (¡es lo más normal! 😅). Si te apetece, aquí tienes el enlace otra vez, es un minuto:\n\n👉 ${link}\n\nCon dos líneas sobre cómo te sientes con ${sv} nos ayudas muchísimo ✨\n\nUn abrazo del equipo de De Seu 🫶`;
+  return `Hola, ${n} 💛\n\nYa llevas ${r.nses} sesiones con nosotras y queríamos darte las gracias por regalarte ese ratito para ti 🌿\n\n¿Nos haces un pequeño favor? Una reseña en Google tarda un minuto y ayuda a que más gente de Coia y de Vigo nos encuentre ✨\n\nSi no sabes qué poner, cuéntalo con tus palabras: qué te hicimos (${sv}, por ejemplo) y cómo saliste 😊\n\n👉 ${link}\n\n¡Gracias de corazón! 🫶\nEl equipo de De Seu`;
 }
 function mensajeRecordatorio(r) {
   if (r.tipo === 'resena') return mensajeResena(r);
