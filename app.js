@@ -1942,18 +1942,16 @@ async function calcularRecordatorios() {
   const out = [], sinPermiso = new Set();
   for (const c of clientas) {
     const suyas = sesiones.filter(s => s.clientaId === c.id).sort((a, b) => a.fecha.localeCompare(b.fecha));
-    // Reseña en Google: desde su sesión número N (contando todos los servicios, sin las pruebas de parche).
-    // Sale al día siguiente de la sesión y se queda 7 días. Si nadie marca «Hecho», se esconde y vuelve tras su siguiente sesión.
+    // Reseña en Google (desde la sesión número N, contando todos los servicios, sin pruebas de parche).
+    // Sale al día siguiente de cada sesión y dura 7 días. ✓ = pedida (se envió el mensaje) · ✓✓ = Rebe ha visto que la escribió: ya no sale nunca más.
+    // Sin ✓✓, a los 7 días se borra y vuelve a salir tras su siguiente sesión.
     const NR = centro().resenaSesion, reales = suyas.filter(s => s.datos?.parcheo !== 'si');
-    if (centro().resenas && NR && reales.length >= NR) {
-      const ult = reales.at(-1), clave = c.id + '|resena', st = estado[clave];
-      let vence = masDias(ult.fecha, 1), visible = hoyIso <= masDias(ult.fecha, 8);
-      if (st?.estado === 'pospuesto') { visible = true; if (st.hasta > vence) vence = st.hasta; }
-      if (visible && !(st && (st.estado === 'hecho' || st.estado === 'descartado'))) {
+    if (centro().resenas && NR && reales.length >= NR && !estado[c.id + '|resena|escrita']) {
+      const ult = reales.at(-1), clave = `${c.id}|resena|${ult.id}`, st = estado[clave];
+      if (hoyIso <= masDias(ult.fecha, 8)) {
         if (!c.consent?.comunicaciones) sinPermiso.add(c.id);
-        out.push({ clave, c, servicio: ult.servicio, zona: '', tipo: 'resena', vence, permiso: !!c.consent?.comunicaciones,
-          texto: `${reales.length === NR ? `Hizo su sesión número ${NR}` : `Lleva ${reales.length} sesiones y aún no se le ha pedido`} (última: ${fecha(ult.fecha)}). Pídele una reseña en Google: por WhatsApp o en persona, y marca «Hecho». Si no se marca, volverá a salir después de su próxima sesión.`,
-          ev: 'Se pide a todas las clientas por igual en la misma sesión, sin regalos ni descuentos a cambio y sin filtrar a quién: es lo que permiten las normas de Google.' });
+        out.push({ clave, c, servicio: ult.servicio, zona: '', tipo: 'resena', vence: masDias(ult.fecha, 1), permiso: !!c.consent?.comunicaciones, pedida: st?.fecha,
+          texto: st ? `✓ Pedida el ${fecha(st.fecha)}. Cuando veas su reseña en Google, marca ✓✓.` : `Lleva ${reales.length} sesiones. Pídele una reseña en Google (por WhatsApp o en persona).`, ev: 'Se pide a todas igual, sin regalos ni descuentos a cambio: lo que permiten las normas de Google. Si no se marca ✓✓ en 7 días, se borra y vuelve a salir tras su siguiente sesión.' });
       }
     }
     const grupos = {};
@@ -2005,7 +2003,7 @@ async function contarRecordatoriosHoy() {
   const { lista } = await calcularRecordatorios(), h = new Date().toISOString();
   const cache = await DB.ajuste('citasBookitit');
   const citas = cache ? avisosCitas(cache.citas, await DB.todas('clientas'), (await DB.ajuste('avisosCitas')) || {}, (await DB.ajuste('agendasCitas')) || []).length : 0;
-  return lista.filter(r => r.vence <= h && r.permiso).length + citas;
+  return lista.filter(r => r.vence <= h && r.permiso && !r.pedida).length + citas;
 }
 async function pantallaRecordatorios() {
   const { lista, sinPermiso } = await calcularRecordatorios(), h = new Date().toISOString(), en14 = masDias(h, 14);
@@ -2014,11 +2012,13 @@ async function pantallaRecordatorios() {
       <span class="det">${esc(r.texto)} Recordar: ${fecha(r.vence)}.</span>
       <details class="ayuda"><summary>¿De dónde sale?</summary><p>${esc(r.ev)}</p></details>
       ${r.permiso ? '' : '<span class="det" style="color:var(--profundo)">Sin permiso para escribirle: díselo en persona cuando venga.</span>'}</div>
-    <div class="botones">${r.permiso && r.c.telefono ? `<button class="btn" data-rec="wa" data-k="${esc(r.clave)}">WhatsApp</button>` : ''}
+    <div class="botones">${r.tipo === 'resena' ? `${!r.pedida && r.permiso && r.c.telefono ? `<button class="btn" data-rec="wa" data-k="${esc(r.clave)}">✓ Enviar WhatsApp</button>` : ''}
+      ${!r.pedida ? `<button class="btn sec" data-rec="pedida" data-k="${esc(r.clave)}">✓ Pedida en persona</button>` : ''}
+      <button class="btn ${r.pedida ? '' : 'sec'}" data-rec="escrita" data-k="${esc(r.clave)}">✓✓ Ya la escribió</button></div></li>` : `${r.permiso && r.c.telefono ? `<button class="btn" data-rec="wa" data-k="${esc(r.clave)}">WhatsApp</button>` : ''}
       ${r.permiso && correoValido(r.c.email) ? `<button class="btn sec" data-rec="mail" data-k="${esc(r.clave)}">Correo</button>` : ''}
       <button class="btn sec" data-rec="hecho" data-k="${esc(r.clave)}">Hecho</button>
       <button class="btn sec" data-rec="pos" data-k="${esc(r.clave)}">+7 días</button>
-      <button class="btn peligro" data-rec="desc" data-k="${esc(r.clave)}">Descartar</button></div></li>`;
+      <button class="btn peligro" data-rec="desc" data-k="${esc(r.clave)}">Descartar</button></div></li>`}`;
   const ya = lista.filter(r => r.vence <= h), pronto = lista.filter(r => r.vence > h && r.vence <= en14), luego = lista.filter(r => r.vence > en14);
   const CIT = await estadoCitas();
   const y0 = scrollY;
@@ -2041,12 +2041,14 @@ async function pantallaRecordatorios() {
     if (t.dataset.rec === 'wa') {
       let tel = r.c.telefono.replace(/\D/g, ''); if (tel.length === 9) tel = '34' + tel;
       window.open(`https://wa.me/${tel}?text=${encodeURIComponent(mensajeRecordatorio(r))}`, '_blank');
-      est[r.clave] = { estado: 'hecho', fecha: new Date().toISOString(), via: 'WhatsApp' };
+      est[r.clave] = { estado: r.tipo === 'resena' ? 'pedida' : 'hecho', fecha: new Date().toISOString(), via: 'WhatsApp' };
     }
     if (t.dataset.rec === 'mail') {
       location.href = `mailto:${encodeURIComponent(r.c.email)}?subject=${encodeURIComponent(r.tipo === 'resena' ? '¿Qué tal tu experiencia en De Seu?' : 'Tu próxima sesión en De Seu')}&body=${encodeURIComponent(mensajeRecordatorio(r))}`;
       est[r.clave] = { estado: 'hecho', fecha: new Date().toISOString(), via: 'correo' };
     }
+    if (t.dataset.rec === 'pedida') est[r.clave] = { estado: 'pedida', fecha: new Date().toISOString(), via: 'en persona' };
+    if (t.dataset.rec === 'escrita') est[r.c.id + '|resena|escrita'] = { estado: 'escrita', fecha: new Date().toISOString() };
     if (t.dataset.rec === 'hecho') est[r.clave] = { estado: 'hecho', fecha: new Date().toISOString() };
     if (t.dataset.rec === 'pos') est[r.clave] = { estado: 'pospuesto', hasta: masDias((r.vence > h ? r.vence : h), 7) };
     if (t.dataset.rec === 'desc') est[r.clave] = { estado: 'descartado', fecha: new Date().toISOString() };
