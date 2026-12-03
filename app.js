@@ -1309,9 +1309,9 @@ async function pantallaCopias() {
       const out = document.getElementById('resbk'), todas = (await DB.todas('clientas')).filter(c => !c.bookititId && !c.bkAviso);
       if (!todas.length) { out.innerHTML = '<div class="nota">Todas las clientas ya están enlazadas.</div>'; return; }
       t.disabled = true; let n = { enl: 0, cre: 0, otra: 0, no: 0, err: 0 }, ultimoError = '';
-      for (let i = 0; i < todas.length; i += 10) {
+      for (let i = 0; i < todas.length; i += 25) {
         out.innerHTML = `<div class="nota">Enlazando… ${i} de ${todas.length}</div>`;
-        const grupo = todas.slice(i, i + 10);
+        const grupo = todas.slice(i, i + 25);
         try {
           const res = await llamarBk(grupo.map(datosBk));
           if (!res) { out.innerHTML = '<div class="nota">Falta configurar el programa de Google arriba.</div>'; t.disabled = false; return; }
