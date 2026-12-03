@@ -364,8 +364,10 @@ async function sincronizarBookitit(progreso = () => {}) {
     for (const b of j.clientas) {
       const dni = dniValido(b.dni) ? limpiarDni(b.dni) : '';
       let c = porId.get(b.id);
-      if (!c) c = app.find(x => mismaPersona(`${x.nombre} ${x.apellidos}`, b.nombre) &&
-        ((dni && limpiarDni(x.dni) === dni) || (tel(b.movil) && tel(x.telefono) === tel(b.movil)) || (mail(b.email) && mail(x.email) === mail(b.email))));
+      // El DNI basta. Por móvil o correo: mismo nombre, o al menos el mismo primer apellido («Mari» y «María» López sí; madre e hija no).
+      if (!c && dni) c = app.find(x => limpiarDni(x.dni) === dni);
+      if (!c) c = app.find(x => ((tel(b.movil) && tel(x.telefono) === tel(b.movil)) || (mail(b.email) && mail(x.email) === mail(b.email)))
+        && (mismaPersona(`${x.nombre} ${x.apellidos}`, b.nombre) || mismoApellido(x.apellidos, b.nombre)));
       if (c) {
         if (c.bookititId && c.bookititId !== b.id) continue;   // la misma persona repetida en Bookitit: se queda con la primera
         if (!c.bookititId || (!c.dni && dni)) {
@@ -1461,6 +1463,8 @@ function leerCSV(txt, sep = ';') {
   return filas.filter(f => f.some(x => x.trim()));
 }
 const palabras = s => normal(s).replace(/[^a-zñ ]/g, ' ').split(/\s+/).filter(Boolean);
+const mismoApellido = (apellidosApp, nombreBk) => { const a = palabras(apellidosApp)[0], w = palabras(nombreBk);
+  return !!a && w.length >= 2 && a === (w.length >= 3 ? w[w.length - 2] : w[1]); };
 const mismaPersona = (a, b) => { const x = palabras(a), y = palabras(b); if (!x.length || !y.length) return false;
   const [c, l] = x.length <= y.length ? [x, y] : [y, x]; return c.every(w => l.includes(w)); };
 function partirNombre(t) {
