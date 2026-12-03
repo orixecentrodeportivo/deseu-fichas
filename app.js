@@ -2089,15 +2089,32 @@ function avisosCitas(citas, clientas, enviados, agendas) {
     const clave = `${c.id}|${d}|${c.fecha} ${c.hora}`;
     if (enviados[clave]) continue;
     const ficha = clientas.find(x => tel && limpiarTel(x.telefono) === tel) || clientas.find(x => normal(`${x.nombre} ${x.apellidos}`) === normal(c.nombre));
-    out.push({ ...c, d, falta, clave, tel, ficha });
+    out.push({ ...c, d, falta, clave, tel, ficha, ...primeraVez(ficha, c.servicio) });
   }
   return out.sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
 }
+// Primera visita (sin ficha firmada) o primera vez en ese servicio: se le pide venir 10 minutos antes para rellenar sus datos en la tablet.
+// El servicio de Bookitit se reconoce por palabras de su nombre; si no se reconoce, no se da por nuevo.
+const SERV_BK = [[/laser|depila|shr/, 'laser'], [/pestan|lifting/, 'pestanas'], [/ceja|laminado/, 'cejas'], [/(diatermia|radiofrec|rf).*(corporal|cuerpo|abdom|piern|glute|brazo)|corporal/, 'rf_corporal'],
+  [/diatermia|radiofrec|\brf\b/, 'rf_facial'], [/madero/, 'madero'], [/preso/, 'preso'], [/craneal/, 'craneal'], [/higiene|limpieza/, 'higiene'], [/hidrat/, 'hidratacion'], [/masaje/, 'masaje']];
+const servicioDeBk = nombre => { const t = normal(nombre); return (SERV_BK.find(([re]) => re.test(t)) || [])[1] || ''; };
+function primeraVez(ficha, servicioBk) {
+  if (!ficha) return { nueva: true };
+  if (!ficha.firma) return ficha.importada ? { sinFicha: true } : { nueva: true };   // clienta de siempre que aún no ha rellenado la ficha de la app
+  const sv = servicioDeBk(servicioBk);
+  return { servNuevo: !!sv && !serviciosElegidos(ficha).includes(sv) };
+}
+function textoAntes(a) {
+  if (a.nueva) return '\n\nComo es tu primera visita, intenta llegar 10 minutos antes: rellenarás tu ficha en una tablet (son 5 minutos). Si tomas alguna medicación o suplemento, trae apuntado el nombre.';
+  if (a.sinFicha) return '\n\nEstamos estrenando ficha digital: intenta llegar 10 minutos antes para rellenarla en una tablet (son 5 minutos, solo esta vez). Si tomas alguna medicación o suplemento, trae apuntado el nombre.';
+  if (a.servNuevo) return `\n\nComo es la primera vez que te haces ${a.servicio ? a.servicio.toLowerCase() : 'este tratamiento'}, intenta llegar 10 minutos antes para completar unas preguntas de tu ficha. Si tomas alguna medicación o suplemento, trae apuntado el nombre.`;
+  return '';
+}
 function mensajeCita(a) {
-  const n = (a.ficha?.nombre || a.nombre || '').split(' ')[0], cuando = `el ${diaLargo(a.fecha)} a las ${a.hora}`, sv = a.servicio ? ` (${a.servicio})` : '';
-  if (a.d === 15) return `Hola, ${n} 👋 Te escribimos de De Seu para recordarte tu cita ${cuando}${sv}. ¿Nos confirmas que te viene bien? Si necesitas cambiarla, dínoslo y te buscamos otro hueco.`;
-  if (a.d === 7) return `Hola, ${n} 👋 Te recordamos que ${cuando} tienes cita en De Seu${sv}. ¡Te esperamos!`;
-  return `Hola, ${n} 👋 ${a.falta <= 1 ? 'Mañana' : `El ${diaLargo(a.fecha)}`}, a las ${a.hora}, te esperamos en De Seu${sv}. ¿Nos confirmas que vienes? Si te surge algo, avísanos cuanto antes. Rúa do Grove 2, Coia.`;
+  const n = (a.ficha?.nombre || a.nombre || '').split(' ')[0], cuando = `el ${diaLargo(a.fecha)} a las ${a.hora}`, sv = a.servicio ? ` (${a.servicio})` : '', antes = textoAntes(a);
+  if (a.d === 15) return `Hola, ${n} 👋 Te escribimos de De Seu para recordarte tu cita ${cuando}${sv}. ¿Nos confirmas que te viene bien? Si necesitas cambiarla, dínoslo y te buscamos otro hueco.${antes}`;
+  if (a.d === 7) return `Hola, ${n} 👋 Te recordamos que ${cuando} tienes cita en De Seu${sv}. ¡Te esperamos!${antes}`;
+  return `Hola, ${n} 👋 ${a.falta <= 1 ? 'Mañana' : `El ${diaLargo(a.fecha)}`}, a las ${a.hora}, te esperamos en De Seu${sv}. ¿Nos confirmas que vienes? Si te surge algo, avísanos cuanto antes. Rúa do Grove 2, Coia.${antes}`;
 }
 // Envío de varios: WhatsApp solo deja abrir un chat por toque, así que se envían en cadena: un toque por clienta, sin buscar nada.
 function colaHtml(avisos) {
@@ -2122,7 +2139,7 @@ function seccionCitas(CIT) {
         <span class="espacio"></span>
         ${S.selCitas?.size ? `<button class="btn coral" data-a="citas-enviar">Enviar ${S.selCitas.size} por WhatsApp</button>` : '<span class="det">Marca las que quieras enviar, o usa el botón de cada una.</span>'}</div>
       <ul class="lista-recor">${avisos.map(a => `<li class="recor">${a.tel ? `<label class="check" style="min-height:0"><input type="checkbox" data-selcita="${esc(a.clave)}" ${S.selCitas?.has(a.clave) ? 'checked' : ''}></label>` : ''}<div style="flex:1"><b>${esc(a.ficha ? a.ficha.nombre + ' ' + a.ficha.apellidos : a.nombre)}</b>
-        <span class="etiqueta">${etq[a.d]}</span><br><span class="det">${esc(diaLargo(a.fecha))} · ${esc(a.hora)}${a.servicio ? ' · ' + esc(a.servicio) : ''}${a.agenda ? ' · ' + esc(a.agenda) : ''}${a.ficha ? '' : ' · sin ficha en la app'}</span></div>
+        <span class="etiqueta">${etq[a.d]}</span>${a.nueva ? ' <span class="etiqueta">Primera visita · 10′ antes</span>' : a.sinFicha ? ' <span class="etiqueta">Ficha por rellenar · 10′ antes</span>' : a.servNuevo ? ' <span class="etiqueta">Servicio nuevo · 10′ antes</span>' : ''}<br><span class="det">${esc(diaLargo(a.fecha))} · ${esc(a.hora)}${a.servicio ? ' · ' + esc(a.servicio) : ''}${a.agenda ? ' · ' + esc(a.agenda) : ''}${a.ficha ? '' : ' · sin ficha en la app'}</span></div>
       <div class="botones">${a.tel ? `<button class="btn" data-cita="wa" data-k="${esc(a.clave)}">WhatsApp</button>` : '<span class="det">Sin móvil: llamar</span>'}
         <button class="btn sec" data-cita="hecho" data-k="${esc(a.clave)}">Hecho</button></div></li>`).join('')}</ul>`
       : `<p class="vacio">${cache ? 'Hoy no hay avisos de citas pendientes.' : 'Pulsa «Actualizar citas».'}</p>`}
