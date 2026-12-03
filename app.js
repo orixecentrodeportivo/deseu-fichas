@@ -1999,9 +1999,12 @@ const SERV_CON_ARTICULO = { valoracion: 'la valoración', higiene: 'la higiene f
   rf_corporal: 'la diatermia corporal', laser: 'el láser', cejas: 'las cejas', pestanas: 'el lifting de pestañas', craneal: 'el masaje craneal',
   madero: 'la maderoterapia', preso: 'la presoterapia', masaje: 'el masaje' };
 function mensajeResena(r) {
+  // Tras 3 sesiones ya se conocen: escribe la profesional que la atiende, en primera persona, con «tú» y pocos emojis.
   const n = r.c.nombre.split(' ')[0], sv = SERV_CON_ARTICULO[r.servicio] || 'el tratamiento', link = centro().resenas;
-  if (r.yaPedida) return `Hola, ${n} 🌸\n\nGracias por volver a dedicarte este ratito con nosotras 💛\n\nHace unas semanas te pedimos una reseña y sabemos que con el día a día se olvida (¡es lo más normal! 😅). Si te apetece, aquí tienes el enlace otra vez, es un minuto:\n\n👉 ${link}\n\nCon dos líneas sobre cómo te sientes con ${sv} nos ayudas muchísimo ✨\n\nUn abrazo del equipo de De Seu 🫶`;
-  return `Hola, ${n} 💛\n\nYa llevas ${r.nses} sesiones con nosotras y queríamos darte las gracias por regalarte ese ratito para ti 🌿\n\n¿Nos haces un pequeño favor? Una reseña en Google tarda un minuto y ayuda a que más gente de Coia y de Vigo nos encuentre ✨\n\nSi no sabes qué poner, cuéntalo con tus palabras: qué te hicimos (${sv}, por ejemplo) y cómo saliste 😊\n\n👉 ${link}\n\n¡Gracias de corazón! 🫶\nEl equipo de De Seu`;
+  const quien = (r.c.revision?.por || D.profesionalPorDefecto || '').trim().split(' ')[0];
+  const soy = quien ? `Soy ${quien}, de De Seu.` : 'Te escribimos desde De Seu.', firma = quien || 'El equipo de De Seu';
+  if (r.yaPedida) return `Hola, ${n} 😊\n\n${soy} Me alegró mucho verte de nuevo.\n\nHace unas semanas te pedí una reseña en Google; sé que con el día a día se olvida, así que te dejo el enlace por aquí por si te apetece:\n\n👉 ${link}\n\nCon un par de líneas sobre cómo te va con ${sv} es suficiente.\n\n¡Gracias! 💛\n${firma}`;
+  return `Hola, ${n} 😊\n\n${soy} Ya son ${r.nses} sesiones contigo y quería darte las gracias por tu confianza; da gusto verte cada vez.\n\nTe quería pedir un pequeño favor: ¿me dejarías una reseña en Google? Es un minuto y a un centro pequeño como el nuestro le ayuda muchísimo a que nos conozca más gente del barrio.\n\nPuedes contar, con tus palabras, qué tal te está yendo con ${sv}.\n\n👉 ${link}\n\nMuchas gracias, de verdad 💛\n${firma}`;
 }
 function mensajeRecordatorio(r) {
   if (r.tipo === 'resena') return mensajeResena(r);
@@ -2056,7 +2059,7 @@ async function pantallaRecordatorios() {
       est[r.clave] = { estado: r.tipo === 'resena' ? 'pedida' : 'hecho', fecha: new Date().toISOString(), via: 'WhatsApp' };
     }
     if (t.dataset.rec === 'mail') {
-      location.href = `mailto:${encodeURIComponent(r.c.email)}?subject=${encodeURIComponent(r.tipo === 'resena' ? `${r.c.nombre.split(' ')[0]}, ¿nos haces un pequeño favor? 💛` : 'Tu próxima sesión en De Seu')}&body=${encodeURIComponent(mensajeRecordatorio(r))}`;
+      location.href = `mailto:${encodeURIComponent(r.c.email)}?subject=${encodeURIComponent(r.tipo === 'resena' ? `${r.c.nombre.split(' ')[0]}, un pequeño favor` : 'Tu próxima sesión en De Seu')}&body=${encodeURIComponent(mensajeRecordatorio(r))}`;
       est[r.clave] = { estado: 'hecho', fecha: new Date().toISOString(), via: 'correo' };
     }
     if (t.dataset.rec === 'pedida') est[r.clave] = { estado: 'pedida', fecha: new Date().toISOString(), via: 'en persona' };
