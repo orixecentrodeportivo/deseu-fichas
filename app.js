@@ -1942,15 +1942,17 @@ async function calcularRecordatorios() {
   const out = [], sinPermiso = new Set();
   for (const c of clientas) {
     const suyas = sesiones.filter(s => s.clientaId === c.id).sort((a, b) => a.fecha.localeCompare(b.fecha));
-    // Reseña en Google: una sola vez por clienta, al día siguiente de su sesión número N (sin contar las pruebas de parche).
+    // Reseña en Google: desde su sesión número N (contando todos los servicios, sin las pruebas de parche).
+    // Sale al día siguiente de la sesión y se queda 7 días. Si nadie marca «Hecho», se esconde y vuelve tras su siguiente sesión.
     const NR = centro().resenaSesion, reales = suyas.filter(s => s.datos?.parcheo !== 'si');
     if (centro().resenas && NR && reales.length >= NR) {
-      const s3 = reales[NR - 1], clave = c.id + '|resena', st = estado[clave];
-      if (!(st && (st.estado === 'hecho' || st.estado === 'descartado'))) {
-        let vence = masDias(s3.fecha, 1); if (st?.estado === 'pospuesto' && st.hasta > vence) vence = st.hasta;
+      const ult = reales.at(-1), clave = c.id + '|resena', st = estado[clave];
+      let vence = masDias(ult.fecha, 1), visible = hoyIso <= masDias(ult.fecha, 8);
+      if (st?.estado === 'pospuesto') { visible = true; if (st.hasta > vence) vence = st.hasta; }
+      if (visible && !(st && (st.estado === 'hecho' || st.estado === 'descartado'))) {
         if (!c.consent?.comunicaciones) sinPermiso.add(c.id);
-        out.push({ clave, c, servicio: s3.servicio, zona: '', tipo: 'resena', vence, permiso: !!c.consent?.comunicaciones,
-          texto: `Hizo su sesión número ${NR} el ${fecha(s3.fecha)}. Buen momento para pedirle una reseña en Google.`,
+        out.push({ clave, c, servicio: ult.servicio, zona: '', tipo: 'resena', vence, permiso: !!c.consent?.comunicaciones,
+          texto: `${reales.length === NR ? `Hizo su sesión número ${NR}` : `Lleva ${reales.length} sesiones y aún no se le ha pedido`} (última: ${fecha(ult.fecha)}). Pídele una reseña en Google: por WhatsApp o en persona, y marca «Hecho». Si no se marca, volverá a salir después de su próxima sesión.`,
           ev: 'Se pide a todas las clientas por igual en la misma sesión, sin regalos ni descuentos a cambio y sin filtrar a quién: es lo que permiten las normas de Google.' });
       }
     }
