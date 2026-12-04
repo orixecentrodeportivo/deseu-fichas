@@ -2386,9 +2386,10 @@ async function enviarCorreoPromo(p, c) {
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => reg.update()).catch(() => {});
   // Cuando llega una versión nueva: se recarga sola, pero nunca con una ficha abierta (se espera a volver a la lista).
-  let recargada = false;
+  // (la primera vez que se instala no hay versión vieja que cambiar: no se recarga)
+  let recargada = false; const habiaVersion = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (recargada) return; recargada = true;
+    if (recargada || !habiaVersion) return; recargada = true;
     if (!S.clienta) location.reload(); else S.recargarAlVolver = true;
   });
 }
