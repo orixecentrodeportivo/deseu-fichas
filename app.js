@@ -1034,14 +1034,6 @@ function montarComparador() {
 }
 
 // Lienzo común de las imágenes para redes (1080×1440, colores y logo del manual).
-async function lienzo(titulo, subtitulo) {
-  const W = 1080, H = 1440, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const g = cv.getContext('2d'); g.fillStyle = '#FFFBFA'; g.fillRect(0, 0, W, H);
-  await document.fonts.ready;
-  g.fillStyle = '#1E2B45'; g.textAlign = 'center'; g.font = '64px "DM Serif"'; g.fillText(titulo, W / 2, 140);
-  g.font = '600 28px "DM Sans"'; g.fillStyle = '#B23A48'; g.fillText(subtitulo.toUpperCase(), W / 2, 200);
-  return { cv, g, W, H };
-}
 // banda = [desde, alto] en tantos por uno de la altura: solo esa franja de la foto (ojos y cejas)
 const dibujaFoto = (g, im, x, y, w, h, banda) => {
   const by = banda ? im.height * banda[0] : 0, bh = banda ? im.height * banda[1] : im.height;
@@ -1051,51 +1043,83 @@ const dibujaFoto = (g, im, x, y, w, h, banda) => {
 const bandaDe = area => areaFoto(area).banda;
 // Franja de una foto concreta: la de su zona, movida si se ajustó a mano (▲▼ en el montaje; se guarda por serie).
 const bandaFoto = f => { const b = f?.serie && bandaDe(f.area); return b ? [f.bandaTop ?? b[0], b[1]] : null; };
-async function cierreLienzo({ cv, g, W, H }, yTexto) {
-  g.textAlign = 'center'; g.font = '22px "DM Sans"'; g.fillStyle = '#5A6680';
-  g.fillText('Fotos reales, sin filtros ni retoque · Mismo encuadre y misma luz', W / 2, yTexto);
+// ---------- Imágenes antes/después para compartir (v0.8.28) ----------
+// Formato 4:5 (1080×1350, el de Instagram). Marca De Seu v2: nácar, marino, rosa profundo; DM Serif + DM Sans.
+const MARINO = '#1E2B45', PROFUNDO = '#B23A48', CORAL = '#F97E7F', NACAR = '#FFFBFA', SUAVE = '#5A6680';
+function tiempoEntre(a, b) {
+  const d = Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+  return d <= 0 ? 'Mismo día' : d < 14 ? `${d} día${d > 1 ? 's' : ''} después` : d < 60 ? `${Math.round(d / 7)} semanas después` : `${Math.round(d / 30)} meses después`;
+}
+async function lienzo(subtitulo, detalle) {
+  const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'); g.fillStyle = NACAR; g.fillRect(0, 0, W, H);
+  await document.fonts.ready;
   try { const logo = await createImageBitmap(await (await fetch('icons/logo.png')).blob());
-    const lw = 170, lh = logo.height * lw / logo.width; g.drawImage(logo, (W - lw) / 2, H - lh - 36, lw, lh); } catch (e) {}
+    const lw = 150, lh = logo.height * lw / logo.width; g.drawImage(logo, (W - lw) / 2, 44, lw, lh); } catch (e) {}
+  g.textAlign = 'center'; g.fillStyle = MARINO;
+  g.font = '62px "DM Serif"'; const t1 = 'Antes y ', w1 = g.measureText(t1).width;
+  g.font = 'italic 62px "DM Serif"'; const w2 = g.measureText('después').width, x = (W - w1 - w2) / 2;
+  g.textAlign = 'left'; g.font = '62px "DM Serif"'; g.fillText(t1, x, 185);
+  g.font = 'italic 62px "DM Serif"'; g.fillStyle = PROFUNDO; g.fillText('después', x + w1, 185);
+  g.textAlign = 'center'; g.font = '600 24px "DM Sans"'; g.fillStyle = PROFUNDO;
+  g.letterSpacing = '3px'; g.fillText(subtitulo.toUpperCase(), W / 2, 230); g.letterSpacing = '0px';
+  if (detalle) { g.font = '22px "DM Sans"'; g.fillStyle = SUAVE; g.fillText(detalle, W / 2, 266); }
+  return { cv, g, W, H };
+}
+// Foto con esquinas redondeadas (y franja de ojos/cejas si toca)
+function fotoRedonda(g, im, x, y, w, h, banda, r = 18) {
+  g.save(); g.beginPath(); g.roundRect(x, y, w, h, r); g.clip(); dibujaFoto(g, im, x, y, w, h, banda); g.restore();
+}
+function etiqueta(g, texto, x, y, fondo) {
+  g.font = '700 20px "DM Sans"'; g.letterSpacing = '2px'; const w = g.measureText(texto).width + 32;
+  g.fillStyle = fondo; g.beginPath(); g.roundRect(x, y, w, 38, 19); g.fill();
+  g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(texto, x + 16, y + 26); g.letterSpacing = '0px';
+}
+async function cierreLienzo({ cv, g, W, H }) {
+  g.strokeStyle = CORAL; g.lineWidth = 2; g.beginPath(); g.moveTo(W / 2 - 40, H - 118); g.lineTo(W / 2 + 40, H - 118); g.stroke();
+  g.textAlign = 'center'; g.font = '20px "DM Sans"'; g.fillStyle = SUAVE;
+  g.fillText('Fotos reales, sin filtros ni retoque · Mismo encuadre y misma luz', W / 2, H - 78);
+  g.font = '600 21px "DM Sans"'; g.fillStyle = MARINO;
+  g.fillText('Rúa do Grove 2 · Coia · Vigo  ·  @deseubyorixebenestar', W / 2, H - 44);
   const interno = S.clienta.consent.redes === 'No';
-  if (interno) { g.save(); g.translate(W / 2, H / 2); g.rotate(-Math.PI / 6); g.font = '700 90px "DM Sans"'; g.fillStyle = 'rgba(178,58,72,.35)'; g.fillText('USO INTERNO', 0, 0); g.restore(); }
+  if (interno) { g.save(); g.translate(W / 2, H / 2); g.rotate(-Math.PI / 6); g.textAlign = 'center'; g.font = '700 90px "DM Sans"'; g.fillStyle = 'rgba(178,58,72,.35)'; g.fillText('USO INTERNO', 0, 0); g.restore(); }
   return { blob: await new Promise(r => cv.toBlob(r, 'image/jpeg', .92)), interno };
 }
+const subtituloDe = (servicio, area) => !area || normal(servicio || '').startsWith(normal(area)) ? (servicio || area) : `${servicio} · ${area}`;
+// Una vista: antes y después lado a lado (o uno encima de otro si es la franja de ojos y cejas)
 async function imagenComparacion(a, b) {
-  const L = await lienzo('Antes y después', `${a.servicio} · ${etiquetaFoto(a)}`), { g } = L;
+  const L = await lienzo(subtituloDe(a.servicio, a.serie ? `${a.area} · ${vistasDe(a.area)[posVista(a)]?.corto || ''}` : a.zona), tiempoEntre(a.fecha, b.fecha)), { g, W } = L;
   const [ia, ib] = await Promise.all([a, b].map(f => createImageBitmap(f.blob)));
-  const banda = a.serie ? bandaDe(a.area) : null;
-  if (banda) {   // franja de ojos y cejas: antes arriba y después abajo, a todo lo ancho
-    const pw = 1000, ph = Math.round(pw * 4 * banda[1] / 3), x = 40, y1 = 300, y2 = y1 + ph + 90, ba = bandaFoto(a), bb = bandaFoto(b);
-    g.textAlign = 'left'; g.font = '700 26px "DM Sans"';
-    g.fillStyle = '#5A6680'; g.fillText('ANTES · ' + fecha(a.fecha), x, y1 - 16); dibujaFoto(g, ia, x, y1, pw, ph, ba);
-    g.fillStyle = '#B23A48'; g.fillText('DESPUÉS · ' + fecha(b.fecha), x, y2 - 16); dibujaFoto(g, ib, x, y2, pw, ph, bb);
-    return cierreLienzo(L, y2 + ph + 80);
+  const banda = a.serie ? bandaDe(a.area) : null, top = 310, alto = 1350 - 140 - top;
+  if (banda) {
+    const pw = 960, ph = Math.round(pw * 4 * banda[1] / 3), x = 60, gap = 40, y1 = top + Math.max(0, (alto - 2 * ph - gap) / 2), y2 = y1 + ph + gap;
+    fotoRedonda(g, ia, x, y1, pw, ph, bandaFoto(a)); etiqueta(g, 'ANTES · ' + fecha(a.fecha).toUpperCase(), x + 16, y1 + 16, MARINO);
+    fotoRedonda(g, ib, x, y2, pw, ph, bandaFoto(b)); etiqueta(g, 'DESPUÉS · ' + fecha(b.fecha).toUpperCase(), x + 16, y2 + 16, PROFUNDO);
+    return cierreLienzo(L);
   }
-  const pw = 520, ph = 693, y = 280;
-  dibujaFoto(g, ia, 13, y, pw, ph); dibujaFoto(g, ib, 547, y, pw, ph);
-  g.fillStyle = '#1E2B45'; g.font = '30px "DM Sans"'; g.textAlign = 'center';
-  g.fillText('Antes · ' + fecha(a.fecha), 13 + pw / 2, y + ph + 50); g.fillText('Después · ' + fecha(b.fecha), 547 + pw / 2, y + ph + 50);
-  return cierreLienzo(L, y + ph + 110);
+  const gap = 16, pw = Math.min(472, (W - 120 - gap) / 2), ph = Math.min(Math.round(pw * 4 / 3), alto), x1 = (W - 2 * pw - gap) / 2, y = top + (alto - ph) / 2;
+  fotoRedonda(g, ia, x1, y, pw, ph); etiqueta(g, 'ANTES · ' + fecha(a.fecha).toUpperCase(), x1 + 14, y + 14, MARINO);
+  fotoRedonda(g, ib, x1 + pw + gap, y, pw, ph); etiqueta(g, 'DESPUÉS · ' + fecha(b.fecha).toUpperCase(), x1 + pw + gap + 14, y + 14, PROFUNDO);
+  return cierreLienzo(L);
 }
+// Serie completa: fila de antes y fila de después, con el nombre de cada vista debajo
 async function imagenMontaje(area, par) {
-  const vs = vistasDe(area), sub = normal(par.despues.servicio || '').startsWith(normal(area)) ? par.despues.servicio : `${par.despues.servicio} · ${area}`;
-  const L = await lienzo('Antes y después', sub), { g, W } = L;
-  const banda = bandaDe(area), n = vs.length, gap = 6, w = Math.min(banda ? 490 : 285, Math.floor((W - 80 - (n - 1) * gap) / n));
-  const h = Math.round(w * 4 * (banda ? banda[1] : 1) / 3), x0 = (W - (n * w + (n - 1) * gap)) / 2;
-  const y1 = banda ? Math.max(350, Math.round(300 + (900 - (2 * h + 80)) / 2)) : 350;   // la franja ocupa poco alto: se centra
-  const y2 = y1 + h + 80, filas = [[par.antes, 'ANTES', y1], [par.despues, 'DESPUÉS', y2]];
-  for (const [s, rot, y] of filas) {
-    g.textAlign = 'left'; g.font = '700 24px "DM Sans"'; g.fillStyle = rot === 'ANTES' ? '#5A6680' : '#B23A48';
-    g.fillText(`${rot} · ${fecha(s.fecha)}`, x0, y - 14);
+  const vs = vistasDe(area), L = await lienzo(subtituloDe(par.despues.servicio, area), tiempoEntre(par.antes.fecha, par.despues.fecha)), { g, W } = L;
+  const banda = bandaDe(area), n = vs.length, gap = 14, rowGap = 96, top = 350, alto = 1350 - 205 - top;
+  let w = Math.floor((W - 120 - (n - 1) * gap) / n); const k = 4 * (banda ? banda[1] : 1) / 3;
+  if (2 * w * k + rowGap > alto) w = Math.floor((alto - rowGap) / (2 * k));
+  const h = Math.round(w * k), x0 = (W - (n * w + (n - 1) * gap)) / 2, y1 = top + Math.max(0, (alto - 2 * h - rowGap - 30) / 2), y2 = y1 + h + rowGap;
+  for (const [s, rot, y, col] of [[par.antes, 'ANTES', y1, MARINO], [par.despues, 'DESPUÉS', y2, PROFUNDO]]) {
     for (let i = 0; i < n; i++) {
       const x = x0 + i * (w + gap);
-      if (s.fotos[i]) dibujaFoto(g, await createImageBitmap(s.fotos[i].blob), x, y, w, h, bandaFoto(s.fotos[i]));
-      else { g.fillStyle = '#EDE6E3'; g.fillRect(x, y, w, h); }
+      if (s.fotos[i]) fotoRedonda(g, await createImageBitmap(s.fotos[i].blob), x, y, w, h, bandaFoto(s.fotos[i]), 14);
+      else { g.fillStyle = '#EDE6E3'; g.beginPath(); g.roundRect(x, y, w, h, 14); g.fill(); }
     }
+    etiqueta(g, `${rot} · ${fecha(s.fecha).toUpperCase()}`, x0, y - 52, col);
   }
-  g.textAlign = 'center'; g.font = '22px "DM Sans"'; g.fillStyle = '#1E2B45';
-  vs.forEach((v, i) => g.fillText(v.corto, x0 + i * (w + gap) + w / 2, y2 + h + 40));
-  return cierreLienzo(L, y2 + h + 100);
+  if (n > 1) { g.textAlign = 'center'; g.font = '20px "DM Sans"'; g.fillStyle = SUAVE;
+    vs.forEach((v, i) => g.fillText(v.corto, x0 + i * (w + gap) + w / 2, y2 + h + 34)); }
+  return cierreLienzo(L);
 }
 async function exportarComparacion() {
   const [a, b] = S.comparando, { blob, interno } = await imagenComparacion(a, b);
