@@ -8,7 +8,7 @@ const CIRC = ['preso', 'madero', 'masaje', 'rf_corporal'], OJOS = ['pestanas', '
 const TODOS = '*';
 
 window.DATOS = {
-  version: '0.8.19',
+  version: '0.8.20',
   profesionalPorDefecto: 'Andrea',             // sale ya escrito en la revisión del cuestionario (se puede cambiar)
   centros: {
     deseu: {
@@ -254,11 +254,11 @@ window.DATOS = {
     { id: 'implante_electronico', p: '¿Llevas marcapasos, desfibrilador, neuroestimulador, bomba de insulina o sensor de glucosa?', tipo: 'sino', det: true, reglas: [
         { v: ['si'], s: [...RF, 'preso'], n: 'rojo', m: 'Dispositivo electrónico: no aplicar radiofrecuencia ni presoterapia.' },
         { v: ['si'], s: LASER, n: 'ambar', m: 'Dispositivo electrónico: mantener cable y pieza de mano a más de 15 cm; consultar el manual y al médico.' }] },
-    { id: 'infeccion', p: '¿Tienes ahora fiebre, alguna infección, heridas, quemaduras o irritación en la zona a tratar?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: TODOS, n: 'rojo', m: 'Fiebre, infección o herida: aplazar hasta que se cure (no tratar esa zona).' }] },
-    { id: 'herpes', p: '¿Te salen calenturas (herpes labial o genital)?', tipo: 'op', op: ['No', 'Sí, a menudo, pero ahora no', 'Sí, tengo una ahora'], reglas: [
-        { v: ['Sí, tengo una ahora'], s: [...APARATOS, 'higiene', 'hidratacion'], n: 'rojo', m: 'Herpes activo: no tratar la zona hasta que cure.' },
-        { v: ['Sí, a menudo, pero ahora no'], s: ['laser', 'rf_facial'], n: 'aviso', m: 'Herpes recurrente: el calor puede reactivarlo. Si quiere prevención, que lo consulte con su médico (el centro no receta).' }] },
+    // v0.8.20: fiebre/infección/heridas y calenturas en una sola pregunta (id nuevo: las fichas antiguas la vuelven a preguntar).
+    { id: 'piel_ahora', p: '¿Tienes ahora fiebre, alguna infección, herida, quemadura, irritación o calentura (herpes) en la zona a tratar?', tipo: 'op',
+      op: ['No', 'No, pero me suelen salir calenturas', 'Sí, ahora tengo alguna de estas'], det: true, reglas: [
+        { v: ['Sí, ahora tengo alguna de estas'], s: TODOS, n: 'rojo', m: 'Fiebre, infección, herida o calentura activa: aplazar hasta que se cure (no tratar esa zona).' },
+        { v: ['No, pero me suelen salir calenturas'], s: ['laser', 'rf_facial'], n: 'aviso', m: 'Herpes recurrente: el calor puede reactivarlo. Si quiere prevención, que lo consulte con su médico (el centro no receta).' }] },
     { id: 'coagulacion', p: '¿Tomas anticoagulantes (Sintrom, Xarelto, Eliquis…) o tienes problemas de coagulación?', tipo: 'sino', det: true, reglas: [
         { v: ['si'], s: [...APARATOS, ...CIRC], n: 'ambar', m: 'Anticoagulantes: autorización médica. Nunca sugerir dejar la medicación.' }] },
     { id: 'trombosis', p: '¿Has tenido trombosis o flebitis, o tienes ahora una pierna hinchada, caliente y dolorida?', tipo: 'sino', det: true, reglas: [
