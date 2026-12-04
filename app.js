@@ -917,7 +917,13 @@ async function vistaFotos(c) {
       <p class="paso-foto"><b>3.</b> ${vistasDe(area).length === 1 ? 'Una foto:' : `Las ${vistasDe(area).length} fotos, en este orden:`}</p>
       ${areaFoto(area).por ? `<p class="nota-foto">Por qué estas: ${esc(areaFoto(area).por)}</p>` : ''}
       <ol class="tira-vistas" style="--n:${vistasDe(area).length}">${vistasDe(area).map((v, i) => `<li>${picto(v.ang)}<span><b>${i + 1}</b> ${esc(v.corto)}</span></li>`).join('')}</ol>
-      <div class="fila"><label class="campo" style="min-width:260px"><span>Servicio</span><select id="fservicio">${(() => { const pref = (areaFoto(area).servicios || []).find(x => servs.includes(x)); return servs.map(s => `<option ${s === pref ? 'selected' : ''}>${esc(nomServ(s))}</option>`).join(''); })()}</select></label>
+      <div class="fila"><label class="campo" style="min-width:260px"><span>Servicio</span><select id="fservicio">${(() => {
+        // Primero el servicio que corresponde a la zona (aunque no esté marcado en la ficha), luego los de la clienta y luego el resto.
+        const deZona = areaFoto(area).servicios || [], pref = deZona.find(x => servs.includes(x)) || deZona[0] || servs[0];
+        const suyos = [...new Set([pref, ...servs].filter(Boolean))], otros = Object.keys(D.servicios).filter(x => !suyos.includes(x));
+        const op = x => `<option ${x === pref ? 'selected' : ''}>${esc(nomServ(x))}</option>`;
+        return suyos.map(op).join('') + (otros.length ? `<optgroup label="Otros servicios">${otros.map(op).join('')}</optgroup>` : '');
+      })()}</select></label>
         <span class="espacio"></span><button class="btn coral grande" data-a="empezar-serie">📷 Empezar · ${vistasDe(area).length} foto${vistasDe(area).length > 1 ? 's' : ''}</button></div>`
     : '<p class="nota-foto">Toca la zona. La app te irá diciendo cada foto y hará el montaje sola.</p>'}
   </section>`;
