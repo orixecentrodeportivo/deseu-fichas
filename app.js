@@ -246,6 +246,7 @@ function coincideBusqueda(c, f) {
     || (f.replace(/\D/g, '').length >= 6 && /^[+\d\s]+$/.test(f) && tel.includes(f.replace(/\D/g, '').replace(/^34(?=\d{9}$)/, '')));
 }
 async function pantallaInicio(filtro = '') {
+  if (S.recargarAlVolver) { location.reload(); return; }
   S.clienta = null; S.seleccion = []; S.sesion = null; S.comparando = null; S.presu = null; S.modoClienta = false; S.promo = S.promoVer = null; S.pantalla = 'inicio';
   reintentarEnvios().then(n => { if (n) avisar(`${n} presupuesto(s) pendiente(s) enviado(s)`); });
   syncAutomatico();
@@ -2382,7 +2383,15 @@ async function enviarCorreoPromo(p, c) {
 }
 
 // ---------- arranque ----------
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => reg.update()).catch(() => {});
+  // Cuando llega una versión nueva: se recarga sola, pero nunca con una ficha abierta (se espera a volver a la lista).
+  let recargada = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (recargada) return; recargada = true;
+    if (!S.clienta) location.reload(); else S.recargarAlVolver = true;
+  });
+}
 if (navigator.storage?.persist) navigator.storage.persist();   // que el navegador no borre los datos por falta de espacio
 pantallaBloqueo();
 })();
