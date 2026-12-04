@@ -8,7 +8,7 @@ const CIRC = ['preso', 'madero', 'masaje', 'rf_corporal'], OJOS = ['pestanas', '
 const TODOS = '*';
 
 window.DATOS = {
-  version: '0.8.26',
+  version: '0.8.27',
   profesionalPorDefecto: 'Andrea',             // sale ya escrito en la revisión del cuestionario (se puede cambiar)
   centros: {
     deseu: {
@@ -24,9 +24,10 @@ window.DATOS = {
           por: 'La flacidez y el óvalo se ven de perfil; la textura y las manchas, de frente.' },
         { n: 'Cuello y escote', centro: 'frente', servicios: ['rf_facial'], vistas: ['lat_izq', 'frente', 'lat_dch'],
           por: 'De perfil se ve el ángulo de la mandíbula y la papada; de frente, las líneas del cuello y el escote.' },
-        { n: 'Pestañas', centro: 'frente', servicios: ['pestanas'], vistas: ['ojos_frente', 'ojo_perfil'],
+        // banda = [desde, alto] de la foto (en tantos por uno) que sale en el montaje: solo ojos y cejas. En la cámara se ve la franja.
+        { n: 'Pestañas', centro: 'frente', servicios: ['pestanas'], vistas: ['ojos_frente', 'ojo_perfil'], banda: [0.22, 0.32],
           por: 'De frente se ve si abre la mirada; de perfil, la curva de la pestaña.' },
-        { n: 'Cejas', centro: 'frente', servicios: ['cejas'], vistas: ['cejas_frente', 'cejas_tres'],
+        { n: 'Cejas', centro: 'frente', servicios: ['cejas'], vistas: ['cejas_frente', 'cejas_tres'], banda: [0.22, 0.32],
           por: 'De frente se ve la simetría; a tres cuartos, el arco y la densidad.' },
         { n: 'Abdomen y cintura', centro: 'frente', servicios: ['rf_corporal', 'madero', 'preso'], vistas: ['lat_izq', 'frente', 'lat_dch'],
           por: 'De perfil se ve el volumen del abdomen; de frente, la cintura.' },
@@ -52,10 +53,10 @@ window.DATOS = {
     med_izq_post: { n: 'Medio lado izquierdo (de espaldas)', corto: 'Medio izq.', ang: -135, ins: 'De espaldas, girada a medio camino: vemos su lado izquierdo y la espalda.' },
     espalda: { n: 'De espaldas', corto: 'Espalda', ang: 180, ins: 'De espaldas a la cámara, brazos relajados.' },
     med_dch_post: { n: 'Medio lado derecho (de espaldas)', corto: 'Medio dcho.', ang: 135, ins: 'De espaldas, girada a medio camino: vemos su lado derecho y la espalda.' },
-    ojos_frente: { n: 'Ojos de frente', corto: 'Ojos frente', ang: 0, ins: 'Primer plano de los dos ojos, abiertos y mirando a la cámara. Encuadre de las cejas a los pómulos. Sin rímel.' },
-    ojo_perfil: { n: 'Ojo de perfil', corto: 'Ojo perfil', ang: 90, ins: 'Primer plano del ojo derecho de perfil, mirando al frente: tiene que verse la curva de las pestañas.' },
-    cejas_frente: { n: 'Cejas de frente', corto: 'Cejas frente', ang: 0, ins: 'Primer plano de las dos cejas, cara relajada, sin fruncir el ceño. Pelo recogido.' },
-    cejas_tres: { n: 'Cejas a tres cuartos', corto: 'Cejas 3/4', ang: 45, ins: 'Que gire a medio camino hacia su izquierda: se ve el arco de la ceja derecha.' },
+    ojos_frente: { n: 'Ojos de frente', corto: 'Ojos frente', ang: 0, ins: 'Ojos abiertos mirando a la cámara, sin rímel. Que las cejas y los ojos queden dentro de la franja.' },
+    ojo_perfil: { n: 'Ojo de perfil', corto: 'Ojo perfil', ang: 90, ins: 'De perfil, mirando al frente: que el ojo y la curva de las pestañas queden dentro de la franja.' },
+    cejas_frente: { n: 'Cejas de frente', corto: 'Cejas frente', ang: 0, ins: 'Cara relajada, sin fruncir el ceño, pelo recogido. Las dos cejas dentro de la franja.' },
+    cejas_tres: { n: 'Cejas a tres cuartos', corto: 'Cejas 3/4', ang: 45, ins: 'Que gire a medio camino hacia su izquierda: el arco de la ceja derecha dentro de la franja.' },
     brazos_frente: { n: 'Brazos en cruz, de frente', corto: 'Cruz frente', ang: 0, ins: 'Brazos abiertos en cruz a la altura de los hombros, palmas hacia abajo, relajados.' },
     brazos_espalda: { n: 'Brazos en cruz, de espaldas', corto: 'Cruz espalda', ang: 180, ins: 'De espaldas, brazos en cruz y relajados (sin apretar): se ve la parte de atrás del brazo.' }
   },

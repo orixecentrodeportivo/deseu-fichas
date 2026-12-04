@@ -642,6 +642,7 @@ async function manejarFicha(e) {
   if (t.dataset.fmom) { S.fotoMomento = t.dataset.fmom; const y = scrollY; await pantallaFicha(); return scrollTo(0, y); }
   if (t.dataset.completar) return continuarSerie(t.dataset.completar);
   if (t.dataset.rehacer) return continuarSerie(t.dataset.rehacer, +t.dataset.vista);
+  if (t.dataset.bmov) { await moverBanda(t.dataset.bmov, +t.dataset.d); return pantallaFicha(); }
   if (t.dataset.vcomp) return compararVista(t.dataset.vcomp, +t.dataset.vista);
   if (t.dataset.elegir) {
     S.selVistas ||= {}; const l = (S.selVistas[t.dataset.elegir] ||= []), i = +t.dataset.vista, k = l.indexOf(i);
@@ -942,12 +943,12 @@ async function vistaFotos(c) {
         <div class="rejilla-montaje" style="--n:${vs.length}">
           <span></span>${vs.map((v, i) => { const ok = par.antes.fotos[i] && par.despues.fotos[i], on = (S.selVistas?.[a] || []).includes(i);
             return `<button type="button" class="cab elegir ${on ? 'on' : ''}" data-elegir="${esc(a)}" data-vista="${i}" ${ok ? '' : 'disabled'}>${picto(v.ang, 34)}${esc(v.corto)}<span class="marca">${on ? '✓ Elegida' : 'Elegir'}</span></button>`; }).join('')}
-          <span class="fila-rot antes">ANTES<br><small>${fecha(par.antes.fecha)}</small></span>
+          <span class="fila-rot antes">ANTES<br><small>${fecha(par.antes.fecha)}</small>${bandaDe(a) ? mover(par.antes.id) : ''}</span>
           ${vs.map((v, i) => celda(par.antes.fotos[i], a, i)).join('')}
-          <span class="fila-rot despues">DESPUÉS<br><small>${fecha(par.despues.fecha)}</small></span>
+          <span class="fila-rot despues">DESPUÉS<br><small>${fecha(par.despues.fecha)}</small>${bandaDe(a) ? mover(par.despues.id) : ''}</span>
           ${vs.map((v, i) => celda(par.despues.fotos[i], a, i)).join('')}
         </div>
-        <p class="nota-foto">Toca una foto para compararla con el deslizador. Toca «Elegir» arriba para escoger las vistas que quieres guardar.</p>
+        <p class="nota-foto">${bandaDe(a) ? 'Solo sale la franja de ojos y cejas. Si no queda igual en el antes y el después, súbela o bájala con ▲▼ (se aplica a toda la fila). ' : ''}Toca una foto para compararla con el deslizador. Toca «Elegir» arriba para escoger las vistas que quieres guardar.</p>
         <div class="fila fin"><span style="color:var(--suave);font-size:.9rem">Redes: ${esc(c.consent.redes)}</span><span class="espacio"></span>
           <button class="btn sec" data-a="exportar-montaje" data-marea="${esc(a)}">Solo el montaje</button>
           ${(S.selVistas?.[a] || []).length ? `<button class="btn" data-a="exportar-sel" data-marea="${esc(a)}">Guardar las ${S.selVistas[a].length} elegidas</button>` : ''}
@@ -986,9 +987,15 @@ async function vistaFotos(c) {
     : '<p class="vacio">Aún no hay fotos de detalle.</p>'}</section>`;
   return html;
 }
-const celda = (f, area, i) => f ? `<button class="celda" data-vcomp="${esc(area)}" data-vista="${i}"><img src="${url(f.blob)}" alt="" loading="lazy"></button>`
-  : `<span class="celda vacia">sin foto</span>`;
+const celda = (f, area, i) => { if (!f) return `<span class="celda vacia">sin foto</span>`;
+  const b = bandaFoto(f), est = b ? ` style="aspect-ratio:3/${(4 * b[1]).toFixed(3)}"` : '', pos = b ? ` style="object-position:50% ${(b[0] / (1 - b[1]) * 100).toFixed(1)}%"` : '';
+  return `<button class="celda" data-vcomp="${esc(area)}" data-vista="${i}"${est}><img src="${url(f.blob)}" alt="" loading="lazy"${pos}></button>`; };
 
+const mover = serie => `<span class="mover"><button type="button" data-bmov="${serie}" data-d="-0.02" aria-label="Subir el recorte">▲</button><button type="button" data-bmov="${serie}" data-d="0.02" aria-label="Bajar el recorte">▼</button></span>`;
+async function moverBanda(serie, d) {
+  const fotos = (await DB.fotosDe(S.clienta.id)).filter(f => f.serie === serie);
+  for (const f of fotos) { const b = bandaFoto(f); if (!b) continue; f.bandaTop = Math.min(1 - b[1], Math.max(0, +(b[0] + d).toFixed(3))); await DB.guardar('fotos', f); }
+}
 function alternarSeleccion(id) {
   const i = S.seleccion.indexOf(id);
   if (i >= 0) S.seleccion.splice(i, 1); else { S.seleccion.push(id); if (S.seleccion.length > 2) S.seleccion.shift(); }
@@ -1035,7 +1042,15 @@ async function lienzo(titulo, subtitulo) {
   g.font = '600 28px "DM Sans"'; g.fillStyle = '#B23A48'; g.fillText(subtitulo.toUpperCase(), W / 2, 200);
   return { cv, g, W, H };
 }
-const dibujaFoto = (g, im, x, y, w, h) => { const s = Math.max(w / im.width, h / im.height), sw = w / s, sh = h / s; g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, x, y, w, h); };
+// banda = [desde, alto] en tantos por uno de la altura: solo esa franja de la foto (ojos y cejas)
+const dibujaFoto = (g, im, x, y, w, h, banda) => {
+  const by = banda ? im.height * banda[0] : 0, bh = banda ? im.height * banda[1] : im.height;
+  const s = Math.max(w / im.width, h / bh), sw = w / s, sh = h / s;
+  g.drawImage(im, (im.width - sw) / 2, by + (bh - sh) / 2, sw, sh, x, y, w, h);
+};
+const bandaDe = area => areaFoto(area).banda;
+// Franja de una foto concreta: la de su zona, movida si se ajustó a mano (▲▼ en el montaje; se guarda por serie).
+const bandaFoto = f => { const b = f?.serie && bandaDe(f.area); return b ? [f.bandaTop ?? b[0], b[1]] : null; };
 async function cierreLienzo({ cv, g, W, H }, yTexto) {
   g.textAlign = 'center'; g.font = '22px "DM Sans"'; g.fillStyle = '#5A6680';
   g.fillText('Fotos reales, sin filtros ni retoque · Mismo encuadre y misma luz', W / 2, yTexto);
@@ -1048,6 +1063,14 @@ async function cierreLienzo({ cv, g, W, H }, yTexto) {
 async function imagenComparacion(a, b) {
   const L = await lienzo('Antes y después', `${a.servicio} · ${etiquetaFoto(a)}`), { g } = L;
   const [ia, ib] = await Promise.all([a, b].map(f => createImageBitmap(f.blob)));
+  const banda = a.serie ? bandaDe(a.area) : null;
+  if (banda) {   // franja de ojos y cejas: antes arriba y después abajo, a todo lo ancho
+    const pw = 1000, ph = Math.round(pw * 4 * banda[1] / 3), x = 40, y1 = 300, y2 = y1 + ph + 90, ba = bandaFoto(a), bb = bandaFoto(b);
+    g.textAlign = 'left'; g.font = '700 26px "DM Sans"';
+    g.fillStyle = '#5A6680'; g.fillText('ANTES · ' + fecha(a.fecha), x, y1 - 16); dibujaFoto(g, ia, x, y1, pw, ph, ba);
+    g.fillStyle = '#B23A48'; g.fillText('DESPUÉS · ' + fecha(b.fecha), x, y2 - 16); dibujaFoto(g, ib, x, y2, pw, ph, bb);
+    return cierreLienzo(L, y2 + ph + 80);
+  }
   const pw = 520, ph = 693, y = 280;
   dibujaFoto(g, ia, 13, y, pw, ph); dibujaFoto(g, ib, 547, y, pw, ph);
   g.fillStyle = '#1E2B45'; g.font = '30px "DM Sans"'; g.textAlign = 'center';
@@ -1055,15 +1078,18 @@ async function imagenComparacion(a, b) {
   return cierreLienzo(L, y + ph + 110);
 }
 async function imagenMontaje(area, par) {
-  const vs = vistasDe(area), L = await lienzo('Antes y después', `${par.despues.servicio} · ${area}`), { g, W } = L;
-  const n = vs.length, gap = 6, w = Math.min(285, Math.floor((W - 80 - (n - 1) * gap) / n)), h = Math.round(w * 4 / 3), x0 = (W - (n * w + (n - 1) * gap)) / 2;
-  const y2 = 350 + h + 80, filas = [[par.antes, 'ANTES', 350], [par.despues, 'DESPUÉS', y2]];
+  const vs = vistasDe(area), sub = normal(par.despues.servicio || '').startsWith(normal(area)) ? par.despues.servicio : `${par.despues.servicio} · ${area}`;
+  const L = await lienzo('Antes y después', sub), { g, W } = L;
+  const banda = bandaDe(area), n = vs.length, gap = 6, w = Math.min(banda ? 490 : 285, Math.floor((W - 80 - (n - 1) * gap) / n));
+  const h = Math.round(w * 4 * (banda ? banda[1] : 1) / 3), x0 = (W - (n * w + (n - 1) * gap)) / 2;
+  const y1 = banda ? Math.max(350, Math.round(300 + (900 - (2 * h + 80)) / 2)) : 350;   // la franja ocupa poco alto: se centra
+  const y2 = y1 + h + 80, filas = [[par.antes, 'ANTES', y1], [par.despues, 'DESPUÉS', y2]];
   for (const [s, rot, y] of filas) {
     g.textAlign = 'left'; g.font = '700 24px "DM Sans"'; g.fillStyle = rot === 'ANTES' ? '#5A6680' : '#B23A48';
     g.fillText(`${rot} · ${fecha(s.fecha)}`, x0, y - 14);
     for (let i = 0; i < n; i++) {
       const x = x0 + i * (w + gap);
-      if (s.fotos[i]) dibujaFoto(g, await createImageBitmap(s.fotos[i].blob), x, y, w, h);
+      if (s.fotos[i]) dibujaFoto(g, await createImageBitmap(s.fotos[i].blob), x, y, w, h, bandaFoto(s.fotos[i]));
       else { g.fillStyle = '#EDE6E3'; g.fillRect(x, y, w, h); }
     }
   }
@@ -1263,6 +1289,8 @@ async function camaraSerie(plan) {
       <span class="espacio"></span><button class="btn sec" style="color:#fff;border-color:#fff" data-cam="repetir">↺ Repetir la anterior</button>
       <button class="disparo" data-cam="foto" aria-label="Hacer foto"></button></div>`;
   document.body.appendChild(capa);
+  const banda = bandaDe(plan.area);
+  if (banda) capa.querySelector('.guias').innerHTML = `<div class="banda" style="top:${banda[0] * 100}%;height:${banda[1] * 100}%"><span>Ojos y cejas dentro de la franja</span></div>`;
   const video = capa.querySelector('video'), fant = capa.querySelector('.fantasma');
   let i = plan.pendientes[0], ultima = null;
   const pinta = () => {

@@ -345,3 +345,9 @@ div[style*="text-align:center"] .franjas { margin-left: auto; margin-right: auto
 .rejilla-montaje .cab.elegir:disabled { opacity: .4; }
 .opciones.multi button { border-radius: 14px; text-align: left; }
 .opciones.multi button.on:not(.si) { background: var(--marino); }
+.camara .guias .banda { position: absolute; left: 0; right: 0; border: 2px solid #F97E7F; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); }
+.camara .guias .banda span { position: absolute; top: -34px; left: 50%; transform: translateX(-50%); background: #F97E7F; color: #fff; font-weight: 600; padding: 4px 12px; border-radius: 999px; white-space: nowrap; font-size: .9rem; }
+.camara .guias { overflow: hidden; }
+.fila-rot .mover { display: flex; gap: 6px; margin-top: 8px; }
+.fila-rot .mover button { width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--marino); background: #fff; font-size: 1rem; }
+.rejilla-montaje .celda img { object-fit: cover; }
