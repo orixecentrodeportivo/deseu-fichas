@@ -20,7 +20,13 @@ const nomServ = id => D.servicios[id]?.nombre || id;
 function avisar(t) { const a = document.getElementById('aviso'); a.textContent = t; a.classList.add('ver'); clearTimeout(avisar.t); avisar.t = setTimeout(() => a.classList.remove('ver'), 3200); }
 function url(blob) { const u = URL.createObjectURL(blob); urlsNuevas.push(u); return u; }
 function limpiarUrls() { urls.forEach(u => URL.revokeObjectURL(u)); urls = urlsNuevas; urlsNuevas = []; }
-function pintar(html) { limpiarUrls(); $app.oninput = $app.onchange = null; $app.innerHTML = html; window.scrollTo(0, 0); }
+// Al repintar la MISMA pantalla (marcar una respuesta, un chip…) se mantiene la posición; al cambiar de pantalla, pestaña o paso, se sube arriba.
+let ultimaPantalla = '';
+function pintar(html) {
+  const clave = [html.slice(0, 400), S.pestana, S.pasoClienta, S.modoClienta, S.clienta?.id].join('|'), y = window.scrollY;
+  limpiarUrls(); $app.oninput = $app.onchange = null; $app.innerHTML = html;
+  window.scrollTo(0, clave === ultimaPantalla ? y : 0); ultimaPantalla = clave;
+}
 async function sha(txt) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
