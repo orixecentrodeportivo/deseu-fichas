@@ -167,6 +167,30 @@ function fototipo(c) {
   const pts = r.reduce((a, b) => a + b, 0);
   return { pts, tipo: D.fototipoTramos.find(([max]) => pts <= max)[1] };
 }
+// ---------- Respuestas del cuestionario (v0.8.21: también listas «marca las que tengas») ----------
+// sino → 'si'/'no' · op → texto de la opción (la primera es la «sin problema») · multi → array de ids de items, o ['ninguna']
+const respuestaVacia = q => q.tipo === 'sino' ? 'no' : q.tipo === 'multi' ? ['ninguna'] : q.op[0];
+const marcadoQ = (q, r) => !!r && (q.tipo === 'sino' ? r === 'si' : q.tipo === 'multi' ? Array.isArray(r) && r.some(x => x !== 'ninguna') : r !== q.op[0]);
+function textoRespuesta(q, r) {
+  if (!r || (Array.isArray(r) && !r.length)) return '—';
+  if (q.tipo === 'multi') return r.includes('ninguna') ? 'Ninguna' : q.items.filter(i => r.includes(i.id)).map(i => i.t).join('; ');
+  return r === 'si' ? 'Sí' : r === 'no' ? 'No' : r;
+}
+const itemsVisibles = (q, c) => { const sv = serviciosElegidos(c); return q.items.filter(i => !i.ver || i.ver.some(x => sv.includes(x))); };
+function botonesRespuesta(q, r, c) {
+  if (q.tipo === 'multi') {
+    const sel = Array.isArray(r) ? r : [];
+    return `<div class="opciones multi">${itemsVisibles(q, c).map(i => `<button type="button" data-qm="${q.id}" data-it="${i.id}" class="${sel.includes(i.id) ? 'on si' : ''}">${sel.includes(i.id) ? '✓ ' : ''}${esc(i.t)}</button>`).join('')}
+      <button type="button" data-qm="${q.id}" data-it="ninguna" class="${sel.includes('ninguna') ? 'on' : ''}">${sel.includes('ninguna') ? '✓ ' : ''}Ninguna de estas</button></div>`;
+  }
+  if (q.tipo === 'sino') return `<div class="sino"><button data-q="${q.id}" data-r="no" class="${r === 'no' ? 'on' : ''}">No</button><button data-q="${q.id}" data-r="si" class="si ${r === 'si' ? 'on' : ''}">Sí</button></div>`;
+  return `<div class="opciones">${q.op.map((o, i) => `<button type="button" data-q="${q.id}" data-r="${esc(o)}" class="${r === o ? 'on' + (i ? ' si' : '') : ''}">${esc(o)}</button>`).join('')}</div>`;
+}
+function marcarItem(c, qid, it) {
+  const prev = c.salud[qid] || {}, r = Array.isArray(prev.r) ? prev.r.filter(x => x !== 'ninguna') : [];
+  c.salud[qid] = { ...prev, r: it === 'ninguna' ? ['ninguna'] : r.includes(it) ? r.filter(x => x !== it) : [...r, it] };
+  if (!c.salud[qid].r.length) delete c.salud[qid].r;
+}
 function triaje(c) {
   const sel = serviciosElegidos(c), res = {};
   sel.forEach(s => res[s] = { nivel: 'verde', msgs: [] });
@@ -179,8 +203,10 @@ function triaje(c) {
   let pendientes = 0;
   for (const q of vis) {
     const r = c.salud?.[q.id]?.r;
-    if (!r) { pendientes++; continue; }
-    for (const g of q.reglas || []) if (g.v.includes(r)) add(g.s, g.n, g.m + (c.salud[q.id].d ? ` (${c.salud[q.id].d})` : ''));
+    if (!r || (Array.isArray(r) && !r.length)) { pendientes++; continue; }
+    const det = c.salud[q.id].d ? ` (${c.salud[q.id].d})` : '';
+    if (q.tipo === 'multi') { for (const it of itemsVisibles(q, c)) if (r.includes(it.id)) for (const g of it.reglas || []) add(g.s, g.n, g.m + det); continue; }
+    for (const g of q.reglas || []) if (g.v.includes(r)) add(g.s, g.n, g.m + det);
   }
   const e = edad(c.nacimiento);
   if (e != null && e < 18) {
@@ -524,13 +550,11 @@ function vistaSalud(c) {
     <p style="color:var(--suave)">Solo salen las preguntas de: ${esc(serviciosElegidos(c).map(nomServ).join(', '))}. Si una respuesta no es la primera, se pide el detalle.</p>`;
   for (const q of vis) {
     if (q.titulo) { h += `<h3 class="seccion">${esc(q.titulo)}</h3>`; continue; }
-    const r = c.salud[q.id] || {}, ops = q.tipo === 'sino' ? null : q.op;
-    const marcado = r.r && (q.tipo === 'sino' ? r.r === 'si' : r.r !== q.op[0]);
+    const r = c.salud[q.id] || {}, marcado = marcadoQ(q, r.r);
     h += `<div class="pregunta"><div class="txt">${esc(q.p)}</div>
-      ${ops ? `<div class="opciones">${ops.map((o, i) => `<button type="button" data-q="${q.id}" data-r="${esc(o)}" class="${r.r === o ? 'on' + (i ? ' si' : '') : ''}">${esc(o)}</button>`).join('')}</div>`
-        : `<div class="sino"><button data-q="${q.id}" data-r="no" class="${r.r === 'no' ? 'on' : ''}">No</button><button data-q="${q.id}" data-r="si" class="si ${r.r === 'si' ? 'on' : ''}">Sí</button></div>`}
-      ${marcado && (q.det || q.tipo === 'sino') ? `<input type="text" class="detalle" data-det="${q.id}" placeholder="Detalle (qué, dónde, desde cuándo)" value="${esc(r.d)}">` : ''}
-      ${q.id === 'fotosens' || q.id === 'medicacion' ? `<details class="ayuda"><summary>Ver lista de fotosensibilizantes</summary><p>${esc(D.fotosensibilizantes)}</p></details>` : ''}
+      ${botonesRespuesta(q, r.r, c)}
+      ${marcado && (q.det || q.tipo === 'sino') ? `<input type="text" class="detalle" data-det="${q.id}" placeholder="${esc(q.detTxt || 'Detalle (qué, dónde, desde cuándo)')}" value="${esc(r.d)}">` : ''}
+      ${q.id === 'laser_check' || q.id === 'med_alergias' ? `<details class="ayuda"><summary>Ver lista de fotosensibilizantes</summary><p>${esc(D.fotosensibilizantes)}</p></details>` : ''}
     </div>`;
   }
   if (laser) {
@@ -554,7 +578,7 @@ function vistaFirma(c, st) {
   return `<section class="tarjeta">
     <div class="solo-impresion"><img src="icons/logo.png" style="width:140px"><h2>Ficha de ${esc(c.nombre)} ${esc(c.apellidos)}</h2>
       <p>Tel. ${esc(c.telefono)} · ${esc(c.email)} · Nacimiento: ${esc(c.nacimiento)} · Servicios: ${esc(serviciosElegidos(c).map(nomServ).join(', '))}</p>
-      <h3>Cuestionario</h3><ul>${preguntasVisibles(c).filter(q => !q.titulo).map(q => `<li>${esc(q.p)} <b>${esc(c.salud[q.id]?.r === 'si' ? 'Sí' : c.salud[q.id]?.r === 'no' ? 'No' : c.salud[q.id]?.r || '—')}</b> ${esc(c.salud[q.id]?.d || '')}</li>`).join('')}</ul>
+      <h3>Cuestionario</h3><ul>${preguntasVisibles(c).filter(q => !q.titulo).map(q => `<li>${esc(q.p)} <b>${esc(textoRespuesta(q, c.salud[q.id]?.r))}</b> ${esc(c.salud[q.id]?.d || '')}</li>`).join('')}</ul>
       ${fototipo(c) ? `<p>Fototipo: ${fototipo(c).tipo}</p>` : ''}
       <h3>Resultado</h3>${panelTriaje(c)}</div>
     <h2>Consentimiento</h2>
@@ -602,6 +626,7 @@ async function manejarFicha(e) {
   }
   if (t.dataset.serv) { const s = t.dataset.serv, i = c.servicios.indexOf(s); i >= 0 ? c.servicios.splice(i, 1) : c.servicios.push(s); return pantallaFicha(); }
   if (t.dataset.q) { c.salud[t.dataset.q] = { ...(c.salud[t.dataset.q] || {}), r: t.dataset.r }; return pantallaFicha(); }
+  if (t.dataset.qm) { marcarItem(c, t.dataset.qm, t.dataset.it); const y = scrollY; await pantallaFicha(); return scrollTo(0, y); }
   if (t.dataset.ft) { c.fototipo.r[+t.dataset.ft] = +t.dataset.pt; return pantallaFicha(); }
   if (t.dataset.redes) { c.consent.redes = t.dataset.redes; return pantallaFicha(); }
   if (t.dataset.ftobs) { S.ftobs = t.dataset.ftobs; S.profesional = document.getElementById('revpor')?.value || S.profesional; const y = scrollY; await pantallaFicha(); return scrollTo(0, y); }
@@ -654,7 +679,7 @@ async function manejarFicha(e) {
   if (a === 'guardar-sig') { if (await guardarClienta()) { if (c.servicios.length === 0) c.servicios.push('valoracion'); S.pestana = 'salud'; pantallaFicha(); } }
   if (a === 'resto-no') {
     if (!confirm('¿Has leído con la clienta TODAS las preguntas que faltan? Se marcarán con la primera opción («No»).')) return;
-    for (const q of preguntasVisibles(c)) if (!q.titulo && !c.salud[q.id]?.r) c.salud[q.id] = { r: q.tipo === 'sino' ? 'no' : q.op[0] };
+    for (const q of preguntasVisibles(c)) if (!q.titulo && !c.salud[q.id]?.r) c.salud[q.id] = { r: respuestaVacia(q) };
     return pantallaFicha();
   }
   if (a === 'guardar-firma') { if (await guardarClienta(true)) { S.pestana = 'firma'; pantallaFicha(); } }
@@ -1168,7 +1193,7 @@ async function pdfConsentimiento(c) {
   for (const q of preguntasVisibles(c)) {
     if (q.titulo) { txt(q.titulo, { bold: true, size: 10, gap: 0.5, color: [178, 58, 72] }); continue; }
     const r = c.salud[q.id] || {};
-    txt(`${q.p} — ${si(r.r)}${r.d ? ` (${r.d})` : ''}`, { sangria: 3, gap: 0.8 });
+    txt(`${q.p} — ${textoRespuesta(q, r.r)}${r.d ? ` (${r.d})` : ''}`, { sangria: 3, gap: 0.8 });
   }
   const ft = fototipo(c); if (ft || c.revision?.fototipoObs) txt(`Fototipo: ${ft ? `${ft.tipo} según el test (${ft.pts} puntos)` : ''}${c.revision?.fototipoObs ? ` · observado por la profesional: ${c.revision.fototipoObs}` : ''}`, { gap: 2 });
   if (c.revision?.por) txt(`Revisado por ${c.revision.por} el ${fecha(c.revision.fecha)}.`, { gap: 3 });
@@ -1604,12 +1629,11 @@ async function modoClienta(paso = 0) {
     const { titulo, preguntas } = preguntasDeSeccion(c, +id.slice(4));
     cuerpo = `<h1>Tu salud · <em class="cur">${esc(titulo.toLowerCase())}</em></h1><p>Contesta con tranquilidad. Si algo no lo tienes claro, pregúntanos.</p>
       ${preguntas.map(q => {
-        const r = c.salud[q.id] || {}, marcado = r.r && (q.tipo === 'sino' ? r.r === 'si' : r.r !== q.op[0]);
+        const r = c.salud[q.id] || {}, marcado = marcadoQ(q, r.r);
         return `<div class="pregunta"><div class="txt">${esc(q.p)}</div>
-          ${q.tipo === 'sino' ? `<div class="sino"><button data-q="${q.id}" data-r="no" class="${r.r === 'no' ? 'on' : ''}">No</button><button data-q="${q.id}" data-r="si" class="si ${r.r === 'si' ? 'on' : ''}">Sí</button></div>`
-          : `<div class="opciones">${q.op.map((o, i) => `<button type="button" data-q="${q.id}" data-r="${esc(o)}" class="${r.r === o ? 'on' + (i ? ' si' : '') : ''}">${esc(o)}</button>`).join('')}</div>`}
-          ${marcado && (q.det || q.tipo === 'sino') ? `<input type="text" class="detalle" data-det="${q.id}" placeholder="Cuéntanos un poco más" value="${esc(r.d)}">` : ''}
-          ${q.id === 'fotosens' || q.id === 'medicacion' ? `<details class="ayuda"><summary>Ver ejemplos de medicamentos</summary><p>${esc(D.fotosensibilizantes)}</p></details>` : ''}</div>`;
+          ${botonesRespuesta(q, r.r, c)}
+          ${marcado && (q.det || q.tipo === 'sino') ? `<input type="text" class="detalle" data-det="${q.id}" placeholder="${esc(q.detTxt || 'Cuéntanos un poco más')}" value="${esc(r.d)}">` : ''}
+          ${q.id === 'laser_check' || q.id === 'med_alergias' ? `<details class="ayuda"><summary>Ver ejemplos de medicamentos</summary><p>${esc(D.fotosensibilizantes)}</p></details>` : ''}</div>`;
       }).join('')}
       <div class="fila" style="margin-top:14px"><button class="btn sec" data-cli="ninguna">No me pasa ninguna de las que faltan</button></div>`;
   } else if (id === 'fototipo') {
@@ -1659,6 +1683,7 @@ async function modoClienta(paso = 0) {
       i >= 0 ? lista.splice(i, 1) : lista.push(v); const y = scrollY; await modoClienta(paso); scrollTo(0, y); return;
     }
     if (t.dataset.q) { c.salud[t.dataset.q] = { ...(c.salud[t.dataset.q] || {}), r: t.dataset.r }; const y = scrollY; await modoClienta(paso); scrollTo(0, y); return; }
+    if (t.dataset.qm) { marcarItem(c, t.dataset.qm, t.dataset.it); const y = scrollY; await modoClienta(paso); scrollTo(0, y); return; }
     if (t.dataset.ft) { c.fototipo.r[+t.dataset.ft] = +t.dataset.pt; const y = scrollY; await modoClienta(paso); scrollTo(0, y); return; }
     if (t.dataset.redes) { c.consent.redes = t.dataset.redes; const y = scrollY; await modoClienta(paso); scrollTo(0, y); montarFirma(); return; }
     const a = t.dataset.cli;
@@ -1667,7 +1692,7 @@ async function modoClienta(paso = 0) {
     if (a === 'borrar-firma') return montarFirma();
     if (a === 'ninguna') {
       const { preguntas } = preguntasDeSeccion(c, +id.slice(4));
-      preguntas.forEach(q => { if (!c.salud[q.id]?.r) c.salud[q.id] = { r: q.tipo === 'sino' ? 'no' : q.op[0] }; });
+      preguntas.forEach(q => { if (!c.salud[q.id]?.r) c.salud[q.id] = { r: respuestaVacia(q) }; });
       const y = scrollY; await modoClienta(paso); scrollTo(0, y); return;
     }
     if (a !== 'sig') return;

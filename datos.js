@@ -8,7 +8,7 @@ const CIRC = ['preso', 'madero', 'masaje', 'rf_corporal'], OJOS = ['pestanas', '
 const TODOS = '*';
 
 window.DATOS = {
-  version: '0.8.20',
+  version: '0.8.21',
   profesionalPorDefecto: 'Andrea',             // sale ya escrito en la revisión del cuestionario (se puede cambiar)
   centros: {
     deseu: {
@@ -237,6 +237,8 @@ window.DATOS = {
   // tipo 'sino' → valores 'si'/'no'; tipo 'op' → opciones (la primera es siempre la respuesta «sin problema»).
   // reglas: { v: [valores que la disparan], s: servicios afectados o '*', n: nivel, m: mensaje para la profesional }.
   cuestionario: [
+    // v0.8.21: cuestionario más corto. Las preguntas de «sí/no» se agrupan en listas «marca las que te pasen» (tipo multi).
+    // Cada item conserva sus reglas. Ids nuevos para las listas: las fichas antiguas las vuelven a preguntar (más seguro que adivinar).
     { titulo: 'Para todas', bloque: TODOS },
     { id: 'embarazo', p: '¿Estás embarazada, puedes estarlo o estás dando el pecho?', tipo: 'op',
       op: ['No', 'Embarazada o puede estarlo', 'Dando el pecho'], reglas: [
@@ -251,35 +253,39 @@ window.DATOS = {
         { v: ['Sí, en tratamiento ahora'], s: TODOS, n: 'ambar', m: 'Cáncer en tratamiento: autorización de su oncólogo para cualquier servicio.' },
         { v: ['Sí, terminé hace menos de 5 años'], s: [...APARATOS, ...CIRC], n: 'ambar', m: 'Cáncer en los últimos 5 años: autorización médica por escrito. Nunca sobre zona radiada.' },
         { v: ['Sí, hace más de 5 años'], s: APARATOS, n: 'aviso', m: 'Antecedente de cáncer: no tratar sobre zona radiada.' }] },
-    { id: 'implante_electronico', p: '¿Llevas marcapasos, desfibrilador, neuroestimulador, bomba de insulina o sensor de glucosa?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: [...RF, 'preso'], n: 'rojo', m: 'Dispositivo electrónico: no aplicar radiofrecuencia ni presoterapia.' },
-        { v: ['si'], s: LASER, n: 'ambar', m: 'Dispositivo electrónico: mantener cable y pieza de mano a más de 15 cm; consultar el manual y al médico.' }] },
-    // v0.8.20: fiebre/infección/heridas y calenturas en una sola pregunta (id nuevo: las fichas antiguas la vuelven a preguntar).
+    { id: 'salud', p: '¿Tienes alguna de estas? Marca todas las que te pasen.', tipo: 'multi', det: true, detTxt: 'Cuéntanos un poco más (desde cuándo, si te lo controla un médico…)', items: [
+      { id: 'implante_electronico', t: 'Marcapasos, desfibrilador, neuroestimulador, bomba de insulina o sensor de glucosa', reglas: [
+        { s: [...RF, 'preso'], n: 'rojo', m: 'Dispositivo electrónico: no aplicar radiofrecuencia ni presoterapia.' },
+        { s: LASER, n: 'ambar', m: 'Dispositivo electrónico: mantener cable y pieza de mano a más de 15 cm; consultar el manual y al médico.' }] },
+      { id: 'corazon', t: 'Problemas de corazón o tensión alta sin controlar', reglas: [
+        { s: ['preso', ...RF], n: 'ambar', m: 'Corazón o tensión sin controlar: autorización médica.' }] },
+      { id: 'coagulacion', t: 'Tomo anticoagulantes (Sintrom, Xarelto, Eliquis…) o tengo problemas de coagulación', reglas: [
+        { s: [...APARATOS, ...CIRC], n: 'ambar', m: 'Anticoagulantes: autorización médica. Nunca sugerir dejar la medicación.' }] },
+      { id: 'trombosis', t: 'He tenido trombosis o flebitis, o tengo ahora una pierna hinchada, caliente y dolorida', reglas: [
+        { s: CIRC, n: 'rojo', m: 'Trombosis o sospecha: no hacer presoterapia, maderoterapia, masaje ni RF corporal. Si la pierna está hinchada y dolorida ahora, que vaya al médico hoy.' }] },
+      { id: 'varices', t: 'Varices importantes', reglas: [
+        { s: ['preso'], n: 'ambar', m: 'Varices importantes: autorización médica para presoterapia.' },
+        { s: ['madero', 'masaje', 'rf_corporal'], n: 'aviso', m: 'Varices: no presionar ni aplicar calor sobre ellas.' }] },
+      { id: 'diabetes_ok', t: 'Diabetes bien controlada', reglas: [
+        { s: APARATOS, n: 'aviso', m: 'Diabetes: menos potencia y vigilar el calor; cicatriza más lento.' }] },
+      { id: 'diabetes_mal', t: 'Diabetes mal controlada o con pérdida de sensibilidad', reglas: [
+        { s: [...APARATOS, 'preso'], n: 'ambar', m: 'Diabetes mal controlada o neuropatía: autorización médica; no nota bien el calor.' }] },
+      { id: 'epilepsia', t: 'Epilepsia o crisis con luces o destellos', reglas: [
+        { s: APARATOS, n: 'ambar', m: 'Epilepsia: autorización médica (sobre todo con luz pulsada).' }] },
+      { id: 'autoinmune', t: 'Enfermedad autoinmune (lupus, esclerodermia…) o tomo corticoides o inmunosupresores', reglas: [
+        { s: APARATOS, n: 'ambar', m: 'Autoinmune o inmunosupresión: autorización médica; si está en brote, no tratar.' }] }] },
+    // v0.8.20: fiebre/infección/heridas y calenturas en una sola pregunta.
     { id: 'piel_ahora', p: '¿Tienes ahora fiebre, alguna infección, herida, quemadura, irritación o calentura (herpes) en la zona a tratar?', tipo: 'op',
       op: ['No', 'No, pero me suelen salir calenturas', 'Sí, ahora tengo alguna de estas'], det: true, reglas: [
         { v: ['Sí, ahora tengo alguna de estas'], s: TODOS, n: 'rojo', m: 'Fiebre, infección, herida o calentura activa: aplazar hasta que se cure (no tratar esa zona).' },
         { v: ['No, pero me suelen salir calenturas'], s: ['laser', 'rf_facial'], n: 'aviso', m: 'Herpes recurrente: el calor puede reactivarlo. Si quiere prevención, que lo consulte con su médico (el centro no receta).' }] },
-    { id: 'coagulacion', p: '¿Tomas anticoagulantes (Sintrom, Xarelto, Eliquis…) o tienes problemas de coagulación?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: [...APARATOS, ...CIRC], n: 'ambar', m: 'Anticoagulantes: autorización médica. Nunca sugerir dejar la medicación.' }] },
-    { id: 'trombosis', p: '¿Has tenido trombosis o flebitis, o tienes ahora una pierna hinchada, caliente y dolorida?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: CIRC, n: 'rojo', m: 'Trombosis o sospecha: no hacer presoterapia, maderoterapia, masaje ni RF corporal. Si la pierna está hinchada y dolorida ahora, que vaya al médico hoy.' }] },
-    { id: 'varices', p: '¿Tienes varices importantes?', tipo: 'sino', reglas: [
-        { v: ['si'], s: ['preso'], n: 'ambar', m: 'Varices importantes: autorización médica para presoterapia.' },
-        { v: ['si'], s: ['madero', 'masaje', 'rf_corporal'], n: 'aviso', m: 'Varices: no presionar ni aplicar calor sobre ellas.' }] },
-    { id: 'corazon', p: '¿Tienes problemas de corazón o tensión alta que no esté controlada?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: ['preso', ...RF], n: 'ambar', m: 'Corazón o tensión sin controlar: autorización médica.' }] },
-    { id: 'diabetes', p: '¿Tienes diabetes?', tipo: 'op', op: ['No', 'Sí, bien controlada', 'Sí, mal controlada o con pérdida de sensibilidad'], reglas: [
-        { v: ['Sí, bien controlada'], s: APARATOS, n: 'aviso', m: 'Diabetes: menos potencia y vigilar el calor; cicatriza más lento.' },
-        { v: ['Sí, mal controlada o con pérdida de sensibilidad'], s: [...APARATOS, 'preso'], n: 'ambar', m: 'Diabetes mal controlada o neuropatía: autorización médica; no nota bien el calor.' }] },
-    { id: 'epilepsia', p: '¿Tienes epilepsia o te han dado crisis con luces o destellos?', tipo: 'sino', reglas: [
-        { v: ['si'], s: APARATOS, n: 'ambar', m: 'Epilepsia: autorización médica (sobre todo con luz pulsada).' }] },
-    { id: 'autoinmune', p: '¿Tienes alguna enfermedad autoinmune (lupus, esclerodermia…) o tomas corticoides o inmunosupresores?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: APARATOS, n: 'ambar', m: 'Autoinmune o inmunosupresión: autorización médica; si está en brote, no tratar.' }] },
-    { id: 'alergias', p: '¿Tienes alguna alergia (cosméticos, látex, metales, tintes, medicamentos)?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: TODOS, n: 'aviso', m: 'Alergias: revisar productos y materiales antes de empezar.' },
-        { v: ['si'], s: OJOS, n: 'ambar', m: 'Alergias: prueba de alergia al producto al menos 48 h antes.' }] },
-    { id: 'medicacion', p: '¿Tomas alguna otra medicación, planta o suplemento de forma habitual?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: LASER, n: 'aviso', m: 'Medicación: comprobar si es fotosensibilizante (lista en «Ayuda»).' }] },
+    { id: 'med_alergias', p: '¿Tomas algo de forma habitual o tienes alguna alergia?', tipo: 'multi', det: true,
+      detTxt: 'Escribe cuáles: nombre del medicamento, suplemento o alergia', items: [
+      { id: 'medicacion', t: 'Tomo medicación, plantas o suplementos de forma habitual', reglas: [
+        { s: LASER, n: 'aviso', m: 'Medicación: comprobar si es fotosensibilizante (lista en «Ayuda»).' }] },
+      { id: 'alergias', t: 'Tengo alguna alergia (cosméticos, látex, metales, tintes, medicamentos)', reglas: [
+        { s: TODOS, n: 'aviso', m: 'Alergias: revisar productos y materiales antes de empezar.' },
+        { s: OJOS, n: 'ambar', m: 'Alergias: prueba de alergia al producto al menos 48 h antes.' }] }] },
 
     { titulo: 'Láser y radiofrecuencia', bloque: APARATOS },
     { id: 'isotretinoina', p: '¿Has tomado isotretinoína para el acné (Roacután, Isdiben, Acnemin…)?', tipo: 'op',
@@ -289,27 +295,28 @@ window.DATOS = {
         { v: ['si'], s: APARATOS, n: 'ambar', m: 'Tratamiento reciente en la zona: esperar a que no haya irritación (unas 2 semanas; 3 meses si fue profundo o ablativo).' }] },
 
     { titulo: 'Depilación láser', bloque: LASER },
-    { id: 'fotosens', p: '¿En el último mes has tomado antibióticos (doxiciclina, minociclina…), diuréticos, amiodarona, antidepresivos, antiinflamatorios a diario, hipérico (hierba de San Juan) u otro producto cuyo prospecto hable de reacciones al sol?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: LASER, n: 'ambar', m: 'Fotosensibilizante: esperar a terminar el tratamiento y hacer prueba de parcheo; si es crónico, autorización médica.' }] },
     { id: 'sol', p: '¿Cuándo tomaste el sol o rayos UVA por última vez?', tipo: 'op',
       op: ['Hace más de 4 semanas', 'En las últimas 4 semanas', 'Estoy morena o quemada ahora'], reglas: [
         { v: ['En las últimas 4 semanas'], s: LASER, n: 'ambar', m: 'Sol reciente: esperar a 4 semanas sin sol ni UVA.' },
         { v: ['Estoy morena o quemada ahora'], s: LASER, n: 'rojo', m: 'Bronceado o quemadura: no tratar hasta que se vaya.' }] },
-    { id: 'autobronceador', p: '¿Has usado autobronceador o inyecciones bronceadoras en las últimas 2 semanas?', tipo: 'sino', reglas: [
-        { v: ['si'], s: LASER, n: 'ambar', m: 'Autobronceador: esperar a que se haya ido del todo (unas 2 semanas).' }] },
-    { id: 'cera', p: '¿Te has depilado la zona con cera, pinzas, hilo, crema o decoloración en las últimas 6 semanas?', tipo: 'sino', reglas: [
-        { v: ['si'], s: LASER, n: 'ambar', m: 'Cera o pinzas recientes: hace falta el pelo en el folículo. Esperar 4–6 semanas; entre sesiones, solo cuchilla.' }] },
-    { id: 'lunares', p: '¿Tienes algún lunar que haya cambiado, o has tenido cáncer de piel o melanoma?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: LASER, n: 'rojo', m: 'Lunar que cambia o antecedente de cáncer de piel: que lo vea un dermatólogo antes. No tratar la zona.' }] },
-    { id: 'tatuajes', p: '¿Tienes tatuajes, micropigmentación o lunares en la zona a depilar?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: LASER, n: 'aviso', m: 'Tatuaje o lunares: no pasar por encima; taparlos con lápiz blanco o material opaco.' }] },
-    { id: 'piel_laser', p: '¿Tienes vitíligo, psoriasis o queloides, o cicatrizas mal?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: LASER, n: 'ambar', m: 'Vitíligo, psoriasis o queloides: no tratar si está activo ni sobre las placas; prueba de parcheo antes.' }] },
-    { id: 'hormonal', p: '¿Tienes ovarios poliquísticos o reglas irregulares, o el vello ha aparecido de repente o va a más deprisa?', tipo: 'sino', reglas: [
-        { v: ['si'], s: LASER, n: 'aviso', m: 'Posible causa hormonal: el resultado será menor y puede volver. Recomendar valoración médica (no retrasar un diagnóstico).' }] },
-    { id: 'oro', p: '¿Te han tratado alguna vez con sales de oro (artritis)?', tipo: 'sino', reglas: [
-        { v: ['si'], s: LASER, n: 'ambar', m: 'Sales de oro: valoración médica antes.' }] },
-    { id: 'laser_previo', p: '¿Te has hecho láser o luz pulsada antes?', tipo: 'sino', det: true, reglas: [] },
+    { id: 'laser_check', p: '¿Te pasa alguna de estas? Marca todas las que correspondan.', tipo: 'multi', det: true, detTxt: 'Cuéntanos un poco más (qué medicamento, dónde está el tatuaje…)', items: [
+      { id: 'fotosens', t: 'En el último mes he tomado antibióticos, diuréticos, antidepresivos, antiinflamatorios a diario, hipérico u otro producto cuyo prospecto hable del sol', reglas: [
+        { s: LASER, n: 'ambar', m: 'Fotosensibilizante: esperar a terminar el tratamiento y hacer prueba de parcheo; si es crónico, autorización médica.' }] },
+      { id: 'autobronceador', t: 'Autobronceador o inyecciones bronceadoras en las últimas 2 semanas', reglas: [
+        { s: LASER, n: 'ambar', m: 'Autobronceador: esperar a que se haya ido del todo (unas 2 semanas).' }] },
+      { id: 'cera', t: 'Me he depilado la zona con cera, pinzas, hilo, crema o decoloración en las últimas 6 semanas', reglas: [
+        { s: LASER, n: 'ambar', m: 'Cera o pinzas recientes: hace falta el pelo en el folículo. Esperar 4–6 semanas; entre sesiones, solo cuchilla.' }] },
+      { id: 'lunares', t: 'Tengo un lunar que ha cambiado, o he tenido cáncer de piel o melanoma', reglas: [
+        { s: LASER, n: 'rojo', m: 'Lunar que cambia o antecedente de cáncer de piel: que lo vea un dermatólogo antes. No tratar la zona.' }] },
+      { id: 'tatuajes', t: 'Tatuajes, micropigmentación o lunares en la zona a depilar', reglas: [
+        { s: LASER, n: 'aviso', m: 'Tatuaje o lunares: no pasar por encima; taparlos con lápiz blanco o material opaco.' }] },
+      { id: 'piel_laser', t: 'Vitíligo, psoriasis o queloides, o cicatrizo mal', reglas: [
+        { s: LASER, n: 'ambar', m: 'Vitíligo, psoriasis o queloides: no tratar si está activo ni sobre las placas; prueba de parcheo antes.' }] },
+      { id: 'hormonal', t: 'Ovarios poliquísticos o reglas irregulares, o el vello me ha salido de repente o va a más deprisa', reglas: [
+        { s: LASER, n: 'aviso', m: 'Posible causa hormonal: el resultado será menor y puede volver. Recomendar valoración médica (no retrasar un diagnóstico).' }] },
+      { id: 'oro', t: 'Me han tratado con sales de oro (artritis)', reglas: [
+        { s: LASER, n: 'ambar', m: 'Sales de oro: valoración médica antes.' }] },
+      { id: 'laser_previo', t: 'Me he hecho láser o luz pulsada antes', reglas: [] }] },
 
     { titulo: 'Radiofrecuencia', bloque: RF },
     { id: 'metal', p: '¿Tienes prótesis, placas, tornillos u otros metales en el cuerpo?', tipo: 'op', op: ['No', 'Sí, lejos de la zona a tratar', 'Sí, en la zona a tratar'], det: true, reglas: [
@@ -323,30 +330,32 @@ window.DATOS = {
     { id: 'dental', p: '¿Llevas brackets, retenedor fijo o implantes dentales?', tipo: 'op', op: ['No', 'Implantes o coronas', 'Brackets o retenedor fijo'], ver: ['rf_facial'], reglas: [
         { v: ['Brackets o retenedor fijo'], s: ['rf_facial'], n: 'rojo', m: 'Brackets o retenedor: no tratar la zona de la boca y mandíbula.' },
         { v: ['Implantes o coronas'], s: ['rf_facial'], n: 'aviso', m: 'Implantes dentales: precaución alrededor de la boca; parar si nota calor en dientes.' }] },
-    { id: 'diu', ver: ['rf_corporal'], p: '¿Llevas DIU de cobre?', tipo: 'sino', reglas: [
-        { v: ['si'], s: ['rf_corporal'], n: 'ambar', m: 'DIU de cobre: no tratar el abdomen bajo con RF con placa sin autorización médica.' }] },
-    { id: 'cirugia', p: '¿Te han operado en la zona en los últimos 6 meses (incluida liposucción)?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: [...RF, 'madero', 'masaje'], n: 'ambar', m: 'Cirugía reciente: esperar a la cicatrización completa y autorización del cirujano.' }] },
-    { id: 'sensibilidad', p: '¿Tienes zonas con poca sensibilidad (cicatrices grandes, lesión de un nervio)?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: RF, n: 'ambar', m: 'Poca sensibilidad: menos potencia y control de temperatura; no nota bien el calor.' }] },
-    { id: 'rosacea', p: '¿Tienes rosácea o cuperosis, o la cara se te pone roja con el calor?', tipo: 'sino', ver: ['rf_facial', 'higiene', 'hidratacion'], reglas: [
-        { v: ['si'], s: ['rf_facial', 'higiene', 'hidratacion'], n: 'aviso', m: 'Rosácea: baja temperatura y poco tiempo, sin vapor caliente; no tratar en brote.' }] },
-    { id: 'tiroides', p: '¿Tienes problemas de tiroides, hígado o riñón?', tipo: 'sino', det: true, reglas: [
-        { v: ['si'], s: RF, n: 'ambar', m: 'Tiroides, hígado o riñón: autorización médica (evitar el cuello si el tiroides no está controlado).' }] },
+    { id: 'rf_check', p: '¿Te pasa alguna de estas? Marca todas las que correspondan.', tipo: 'multi', det: true, items: [
+      { id: 'cirugia', t: 'Me han operado en la zona en los últimos 6 meses (incluida liposucción)', reglas: [
+        { s: [...RF, 'madero', 'masaje'], n: 'ambar', m: 'Cirugía reciente: esperar a la cicatrización completa y autorización del cirujano.' }] },
+      { id: 'sensibilidad', t: 'Zonas con poca sensibilidad (cicatrices grandes, lesión de un nervio)', reglas: [
+        { s: RF, n: 'ambar', m: 'Poca sensibilidad: menos potencia y control de temperatura; no nota bien el calor.' }] },
+      { id: 'tiroides', t: 'Problemas de tiroides, hígado o riñón', reglas: [
+        { s: RF, n: 'ambar', m: 'Tiroides, hígado o riñón: autorización médica (evitar el cuello si el tiroides no está controlado).' }] },
+      { id: 'rosacea', ver: ['rf_facial'], t: 'Rosácea o cuperosis, o la cara se me pone roja con el calor', reglas: [
+        { s: ['rf_facial', 'higiene', 'hidratacion'], n: 'aviso', m: 'Rosácea: baja temperatura y poco tiempo, sin vapor caliente; no tratar en brote.' }] },
+      { id: 'diu', ver: ['rf_corporal'], t: 'Llevo DIU de cobre', reglas: [
+        { s: ['rf_corporal'], n: 'ambar', m: 'DIU de cobre: no tratar el abdomen bajo con RF con placa sin autorización médica.' }] }] },
 
     { titulo: 'Higiene facial', bloque: ['higiene', 'hidratacion'] },
     { id: 'acne', p: '¿Tienes acné muy inflamado o con bultos dolorosos?', tipo: 'sino', reglas: [
         { v: ['si'], s: ['higiene', 'hidratacion'], n: 'ambar', m: 'Acné inflamatorio severo: sin extracción; recomendar dermatólogo.' }] },
 
     { titulo: 'Cejas y pestañas', bloque: OJOS },
-    { id: 'ojos', p: '¿Tienes ahora irritación o infección en ojos o párpados (conjuntivitis, orzuelo)?', tipo: 'sino', reglas: [
-        { v: ['si'], s: OJOS, n: 'rojo', m: 'Infección o irritación ocular: no tratar hasta que se cure.' }] },
-    { id: 'tinte', p: '¿Has tenido reacción a tintes de pelo o de pestañas, o a un tatuaje de henna negra?', tipo: 'sino', reglas: [
-        { v: ['si'], s: OJOS, n: 'rojo', m: 'Reacción previa a tintes o henna negra: no usar tinte (PPD). Lifting solo con prueba de alergia negativa a 48 h.' }] },
-    { id: 'cirugia_ojos', p: '¿Te han operado de los ojos o párpados en los últimos 3 meses?', tipo: 'sino', reglas: [
-        { v: ['si'], s: OJOS, n: 'ambar', m: 'Cirugía ocular reciente: autorización del oftalmólogo.' }] },
-    { id: 'lentillas', p: '¿Usas lentillas?', tipo: 'sino', reglas: [
-        { v: ['si'], s: OJOS, n: 'aviso', m: 'Lentillas: que se las quite antes.' }] }
+    { id: 'ojos_check', p: '¿Te pasa alguna de estas? Marca todas las que correspondan.', tipo: 'multi', det: true, items: [
+      { id: 'ojos', t: 'Ahora tengo irritación o infección en ojos o párpados (conjuntivitis, orzuelo)', reglas: [
+        { s: OJOS, n: 'rojo', m: 'Infección o irritación ocular: no tratar hasta que se cure.' }] },
+      { id: 'tinte', t: 'He tenido reacción a tintes de pelo o de pestañas, o a un tatuaje de henna negra', reglas: [
+        { s: OJOS, n: 'rojo', m: 'Reacción previa a tintes o henna negra: no usar tinte (PPD). Lifting solo con prueba de alergia negativa a 48 h.' }] },
+      { id: 'cirugia_ojos', t: 'Me han operado de los ojos o párpados en los últimos 3 meses', reglas: [
+        { s: OJOS, n: 'ambar', m: 'Cirugía ocular reciente: autorización del oftalmólogo.' }] },
+      { id: 'lentillas', t: 'Uso lentillas', reglas: [
+        { s: OJOS, n: 'aviso', m: 'Lentillas: que se las quite antes.' }] }] }
   ],
 
   // Test de fototipo de Fitzpatrick (ARPANSA). 10 preguntas, 0–4 puntos.

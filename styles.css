@@ -343,3 +343,5 @@ div[style*="text-align:center"] .franjas { margin-left: auto; margin-right: auto
 .rejilla-montaje .cab.elegir.on { border-color: var(--coral); background: #FFF4F2; }
 .rejilla-montaje .cab.elegir.on .marca { color: var(--profundo); }
 .rejilla-montaje .cab.elegir:disabled { opacity: .4; }
+.opciones.multi button { border-radius: 14px; text-align: left; }
+.opciones.multi button.on:not(.si) { background: var(--marino); }
