@@ -3,6 +3,8 @@ window.DB = (() => {
   let db = null, centro = null;
 
   function abrir(c) {
+    if (db && centro === c) return Promise.resolve(db);
+    if (db) { db.close(); db = null; }
     centro = c;
     return new Promise((ok, mal) => {
       const r = indexedDB.open('fichas_' + c, 3);
@@ -24,17 +26,23 @@ window.DB = (() => {
           pr.createIndex('clienta', 'clientaId');
         }
       };
-      r.onsuccess = () => { db = r.result; ok(db); };
+      r.onsuccess = () => { const d = db = r.result; d.onclose = () => { if (db === d) db = null; }; d.onversionchange = () => { d.close(); if (db === d) db = null; }; ok(db); };
       r.onerror = () => mal(r.error);
     });
   }
 
-  function tx(store, modo, fn) {
+  // Android puede cerrar la base si la app pasa mucho rato en segundo plano: se vuelve a abrir sola.
+  async function transaccion(store, modo) {
+    if (!db) await abrir(centro);
+    try { return db.transaction(store, modo); }
+    catch (e) { if (e.name !== 'InvalidStateError') throw e; db = null; await abrir(centro); return db.transaction(store, modo); }
+  }
+  async function tx(store, modo, fn) {
+    const t = await transaccion(store, modo);
     return new Promise((ok, mal) => {
-      const t = db.transaction(store, modo);
       const s = t.objectStore(store);
       let res;
-      Promise.resolve(fn(s)).then(v => { res = v; });
+      Promise.resolve(fn(s)).then(v => { res = v; }, mal);
       t.oncomplete = () => ok(res);
       t.onerror = () => mal(t.error);
       t.onabort = () => mal(t.error);
@@ -55,8 +63,13 @@ window.DB = (() => {
     async sesionesDe(clientaId) { return tx('sesiones', 'readonly', s => req(s.index('clienta').getAll(clientaId))); },
     async ajuste(clave) { const r = await api.una('ajustes', clave); return r ? r.valor : undefined; },
     async fijar(clave, valor) { return api.guardar('ajustes', { clave, valor }); },
-    async vaciar() {
-      for (const s of ['clientas', 'fotos', 'sesiones', 'presupuestos']) await tx(s, 'readwrite', st => req(st.clear()));
+    // Recuperar una copia: todo en una sola operación. Si algo falla, se queda lo que había.
+    async sustituir(datos) {
+      const t = await transaccion(Object.keys(datos), 'readwrite');
+      return new Promise((ok, mal) => {
+        t.oncomplete = () => ok(); t.onerror = t.onabort = () => mal(t.error);
+        try { for (const [n, lista] of Object.entries(datos)) { const s = t.objectStore(n); s.clear(); for (const x of lista) s.put(x); } } catch (e) { t.abort(); mal(e); }
+      });
     }
   };
   return api;

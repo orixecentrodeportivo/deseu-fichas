@@ -1,10 +1,11 @@
-// De Seu · Fichas (v0.7.1). Todo se queda en la tablet; nada se envía a ningún servidor.
+// De Seu · Fichas. Las fichas y fotos se quedan en la tablet; solo salen nombre, DNI, móvil y correo (Bookitit y presupuestos).
 (() => {
 'use strict';
 const D = window.DATOS;
 const $app = document.getElementById('app');
 const BLOQUEO_MIN = 5;                     // minutos sin tocar la pantalla → se bloquea
 const S = { centro: null, clienta: null, pestana: 'datos', seleccion: [], sesion: null, presu: null, modoClienta: false, tarifas: null };
+let turnoInicio = 0;                      // solo se pinta la última lista pedida
 let urls = [], urlsNuevas = [];            // object URLs: se liberan las de la pantalla anterior
 const NIVEL = { verde: 0, aviso: 1, ambar: 2, rojo: 3 };
 const ETQ = { verde: 'Apta', aviso: 'Apta con precaución', ambar: 'Esperar o autorización médica', rojo: 'No tratar' };
@@ -20,12 +21,42 @@ const nomServ = id => D.servicios[id]?.nombre || id;
 function avisar(t) { const a = document.getElementById('aviso'); a.textContent = t; a.classList.add('ver'); clearTimeout(avisar.t); avisar.t = setTimeout(() => a.classList.remove('ver'), 3200); }
 function url(blob) { const u = URL.createObjectURL(blob); urlsNuevas.push(u); return u; }
 function limpiarUrls() { urls.forEach(u => URL.revokeObjectURL(u)); urls = urlsNuevas; urlsNuevas = []; }
+// Teclado de Android: sin corrector, sin mayúsculas automáticas y sin sugerencias que cambien o borren lo escrito.
+function tecladoTranquilo(raiz) {
+  raiz.querySelectorAll('input:not([type]),input[type=text],input[type=search],input[type=email],input[type=tel],textarea').forEach(i => {
+    i.setAttribute('autocapitalize', 'off'); i.setAttribute('autocorrect', 'off'); i.setAttribute('autocomplete', 'off'); i.setAttribute('spellcheck', 'false');
+  });
+}
+// Actualiza lo pintado sin quitar de la pantalla el campo donde se está escribiendo (quitarlo rompe el teclado: letras dobles o perdidas).
+function fundir(viejo, nuevo) {
+  const a = [...viejo.childNodes], b = [...nuevo.childNodes], foco = document.activeElement;
+  const marca = n => n.nodeType === 1 ? n.nodeName + '|' + n.id + '|' + (n.matches('input,textarea,select') ? JSON.stringify(n.dataset) : '') : 't' + n.nodeType;
+  b.forEach((n, k) => {
+    const v = a[k];
+    if (!v) return viejo.appendChild(n);
+    if (marca(v) !== marca(n)) return v.replaceWith(n);
+    if (n.nodeType !== 1) { if (v.nodeValue !== n.nodeValue) v.nodeValue = n.nodeValue; return; }
+    if (v === foco && v.matches('input,textarea')) return;
+    for (const at of [...v.attributes]) if (!n.hasAttribute(at.name)) v.removeAttribute(at.name);
+    for (const at of n.attributes) if (v.getAttribute(at.name) !== at.value) v.setAttribute(at.name, at.value);
+    if (n.nodeName === 'TEXTAREA') { v.value = n.value; return; }
+    fundir(v, n);
+    if (n.nodeName === 'INPUT' && n.type !== 'file') { v.value = n.value; v.checked = n.checked; }
+    if (n.nodeName === 'SELECT') { const k2 = [...v.options].findIndex(o => o.hasAttribute('selected')); v.selectedIndex = Math.max(0, k2); }
+  });
+  a.slice(b.length).forEach(x => x.remove());
+}
 // Al repintar la MISMA pantalla (marcar una respuesta, un chip…) se mantiene la posición; al cambiar de pantalla, pestaña o paso, se sube arriba.
-let ultimaPantalla = '';
+let ultimaPantalla = '', suave = false;
+// Tras salir de un campo se espera a que el dedo llegue al siguiente (o al botón) y se actualiza sin sustituir nada: así no se cierra el teclado ni se pierde el toque.
+const repintarSuave = () => setTimeout(() => { if (S.pantalla !== 'ficha' || !S.clienta) return; suave = true; pantallaFicha().finally(() => { suave = false; }); }, 60);
 function pintar(html) {
-  const clave = [html.slice(0, 400), S.pestana, S.pasoClienta, S.modoClienta, S.clienta?.id].join('|'), y = window.scrollY;
-  limpiarUrls(); $app.oninput = $app.onchange = null; $app.innerHTML = html;
-  window.scrollTo(0, clave === ultimaPantalla ? y : 0); ultimaPantalla = clave;
+  const clave = S.clienta && S.pantalla !== 'inicio' ? [S.pantalla, S.clienta.id, S.pestana, S.pasoClienta, S.modoClienta, S.sesion?.id, S.presu?.id].join('|') : html.slice(0, 400);
+  const y = window.scrollY, misma = clave === ultimaPantalla, foco = document.activeElement;
+  const t = document.createElement('template'); t.innerHTML = html; tecladoTranquilo(t.content);
+  limpiarUrls(); $app.oninput = $app.onchange = null;
+  if (misma && (suave || (foco && $app.contains(foco) && foco.matches('input,textarea')))) fundir($app, t.content); else $app.replaceChildren(t.content);
+  window.scrollTo(0, misma ? y : 0); ultimaPantalla = clave;
 }
 async function sha(txt) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
@@ -56,12 +87,40 @@ const chips = (attr, opciones, valor) => `<div class="opciones">${opciones.map(o
 // ---------- bloqueo por centro y PIN ----------
 // Al bloquearse con una ficha a medias se guarda todo (en memoria y en la base de la tablet) para seguir tras el PIN.
 function guardarParaSeguir() {
-  if (!S.centro || !S.clienta || document.querySelector('.bloqueo')) return;
-  S.reanudar = JSON.parse(JSON.stringify({ clienta: S.clienta, pantalla: S.pantalla, pestana: S.pestana, paso: S.pasoClienta, sesion: S.sesion, presu: S.presu }));
-  DB.fijar('borrador', S.reanudar).catch(() => {});
+  if (!S.centro || !S.clienta || S.clienta.borrada || document.querySelector('.bloqueo')) return;
+  S.reanudar = JSON.parse(JSON.stringify({ clienta: S.clienta, pantalla: S.pantalla, pestana: S.pestana, paso: S.pasoClienta, sesion: S.sesion, presu: S.presu, fecha: Date.now() }));
+  return DB.fijar('borrador', S.reanudar).catch(() => {});
+}
+// ---------- Guardado automático (v0.8.29) ----------
+// Todo lo que se escribe o marca se guarda solo a los pocos instantes, aunque falte algún dato obligatorio o la app se cierre de golpe.
+let autoT = null, avisoGuardado = false;
+async function volcarClienta(c) {      // guarda la ficha tal cual, sin exigir nada
+  if (!c || c.borrada) return;
+  const txt = JSON.stringify(c); if (txt === S.guardadoTxt) return;
+  c.busqueda = normal(`${c.nombre} ${c.apellidos} ${c.telefono} ${c.email}`); c.actualizada = new Date().toISOString();
+  await DB.guardar('clientas', c); if (S.clienta === c) S.guardadoTxt = JSON.stringify(c);
+}
+async function autoguardar() {
+  clearTimeout(autoT); autoT = null;
+  const c = S.clienta; if (!c || c.borrada || document.querySelector('.bloqueo')) return;
+  try {
+    if (!c.nueva || c.incompleta) await volcarClienta(c);
+    if (S.clienta === c) { await guardarParaSeguir(); S.reanudar = null; }
+    avisoGuardado = false;
+  } catch (e) { if (!avisoGuardado) { avisoGuardado = true; errorGuardar(e); } }
+}
+function programarGuardado() { if (!S.clienta) return; clearTimeout(autoT); autoT = setTimeout(autoguardar, 500); }
+['input', 'change', 'click'].forEach(ev => $app.addEventListener(ev, programarGuardado));
+window.addEventListener('pagehide', () => { if (S.clienta) autoguardar(); });
+function errorGuardar(e) {
+  console.error(e);
+  alert(/quota/i.test(e?.name + e?.message) ? 'NO SE HA GUARDADO: la tablet no tiene espacio libre. Libera espacio y vuelve a intentarlo.'
+    : 'NO SE HA GUARDADO. Cierra la app del todo, ábrela y repítelo. Si vuelve a pasar, avisa a Adrián.');
 }
 async function seguirDondeIba(r) {
-  S.clienta = r.clienta; S.pestana = r.pestana || 'datos'; S.sesion = r.sesion || null; S.presu = r.presu || null;
+  const enBase = await DB.una('clientas', r.clienta.id);      // Bookitit pudo completar la ficha mientras tanto
+  if (enBase) for (const k of ['bookititId', 'dni']) if (!r.clienta[k] && enBase[k]) r.clienta[k] = enBase[k];
+  S.guardadoTxt = null; S.clienta = r.clienta; S.pestana = r.pestana || 'datos'; S.sesion = r.sesion || null; S.presu = r.presu || null;
   S.seleccion = []; S.montajes = {}; S.comparando = null;
   avisar('Seguimos donde lo dejaste');
   if (r.pantalla === 'clienta') return modoClienta(r.paso || 0);
@@ -69,7 +128,8 @@ async function seguirDondeIba(r) {
   return pantallaFicha();
 }
 async function pantallaBloqueo(error = '') {
-  guardarParaSeguir();
+  turnoInicio++; clearTimeout(autoT); await guardarParaSeguir();
+  if (S.recargarAlBloquear) { location.reload(); return; }
   S.clienta = null; S.modoClienta = false; S.presu = null;
   let elegido = S.centro || localStorage.getItem('ultimoCentro') || 'deseu';
   if (!D.centros[elegido]) elegido = Object.keys(D.centros)[0];
@@ -131,7 +191,10 @@ async function pantallaBloqueo(error = '') {
 async function entrar(c) {
   S.centro = c; localStorage.setItem('ultimoCentro', c); await cargarTarifas();
   const r = S.reanudar || await DB.ajuste('borrador'); S.reanudar = null;
-  if (r && r.clienta) { await DB.fijar('borrador', null); return seguirDondeIba(r); }
+  if (r && r.clienta) {
+    const viejo = r.fecha && Date.now() - r.fecha > 12 * 3600e3 && !r.clienta.nueva && !r.sesion?.nueva && !r.presu?.cambiado;   // ya está guardada: se empieza por la lista
+    if (!viejo) return seguirDondeIba(r);
+  }
   pantallaInicio();
 }
 let temporizador;
@@ -145,7 +208,7 @@ function reiniciarBloqueo() {
 let ocultaDesde = 0;
 document.addEventListener('visibilitychange', () => {
   if (!S.centro) return;
-  if (document.hidden) { ocultaDesde = Date.now(); return; }
+  if (document.hidden) { ocultaDesde = Date.now(); if (S.clienta) autoguardar(); return; }
   if (ocultaDesde && Date.now() - ocultaDesde > BLOQUEO_MIN * 60000 && !document.querySelector('.bloqueo')) { cerrarCamara(); pantallaBloqueo('Bloqueada por inactividad'); }
   ocultaDesde = 0;
 });
@@ -246,14 +309,27 @@ function coincideBusqueda(c, f) {
     || (f.replace(/\D/g, '').length >= 6 && /^[+\d\s]+$/.test(f) && tel.includes(f.replace(/\D/g, '').replace(/^34(?=\d{9}$)/, '')));
 }
 async function pantallaInicio(filtro = '') {
-  if (S.recargarAlVolver) { location.reload(); return; }
-  S.clienta = null; S.seleccion = []; S.sesion = null; S.comparando = null; S.presu = null; S.modoClienta = false; S.promo = S.promoVer = null; S.pantalla = 'inicio';
+  const turno = ++turnoInicio;
+  clearTimeout(autoT); S.reanudar = null; DB.fijar('borrador', null).catch(() => {});
+  S.clienta = null; S.guardadoTxt = null; S.seleccion = []; S.sesion = null; S.comparando = null; S.presu = null; S.modoClienta = false; S.promo = S.promoVer = null; S.pantalla = 'inicio';
   reintentarEnvios().then(n => { if (n) avisar(`${n} presupuesto(s) pendiente(s) enviado(s)`); });
   syncAutomatico();
   const nRec = await contarRecordatoriosHoy();
   const todas = (await DB.todas('clientas')).sort((a, b) => (b.actualizada || '').localeCompare(a.actualizada || ''));
-  const f = normal(filtro);
-  const lista = f ? todas.filter(c => coincideBusqueda(c, f)) : todas;
+  const listaHtml = filtro => { const f = normal(filtro).trim(), lista = f ? todas.filter(c => coincideBusqueda(c, f)) : todas;
+    return `${lista.length ? `<ul class="lista">${lista.map(c => {
+      const st = estadoFicha(c), p = peor(triaje(c));
+      return `<li><button data-id="${c.id}"><span class="ini">${esc((c.nombre || '?')[0].toUpperCase())}</span>
+        <span style="flex:1"><span class="nom">${esc(c.nombre)} ${esc(c.apellidos)}</span>
+        ${p !== 'verde' ? `<span class="etiqueta ${p}">${ETQ[p]}</span>` : ''}
+        ${c.incompleta ? '<span class="etiqueta ambar">Datos sin terminar</span>' : ''}
+        ${st.firmada ? '<span class="etiqueta ok">Firmada</span>' : '<span class="etiqueta aviso">Sin firmar</span>'}
+        ${revisada(c) ? '' : '<span class="etiqueta ambar">Por revisar</span>'}
+        <br><span class="det">${serviciosElegidos(c).map(globoMini).join('')} ${esc(c.telefono || '')} · ${fecha(c.actualizada)}</span></span><span>›</span></button></li>`;
+    }).join('')}</ul>` : `<p class="vacio">${todas.length ? 'No hay ninguna clienta con ese nombre.' : 'Aún no hay fichas. Empieza con «Nueva clienta».'}</p>`}`; };
+  const ultCopia = await DB.ajuste('ultimaCopia'), dias = ultCopia ? Math.floor((Date.now() - Date.parse(ultCopia)) / 864e5) : null;
+  const avisoCopia = todas.some(c => c.firma) && (dias == null || dias >= 7) ? `<div class="nota" style="margin-bottom:16px"><b>${dias == null ? 'Aún no hay copia de seguridad.' : `Última copia de seguridad: hace ${dias} días.`}</b> Las fichas y las fotos solo están en esta tablet: si se rompe o se pierde, se pierden con ella. <button class="btn" data-a="copias" style="margin-top:8px">Hacer copia ahora</button></div>` : '';
+  if (turno !== turnoInicio || S.clienta) return;      // mientras se leía se abrió otra pantalla
   pintar(`${barra('Clientas')}
   <main>
     <div class="fila" style="margin-bottom:16px">
@@ -262,15 +338,8 @@ async function pantallaInicio(filtro = '') {
       <button class="btn sec" data-a="nueva">+ Nueva (profesional)</button>
     </div>
     <div class="fila" style="margin-bottom:16px"><button class="btn sec" data-a="promociones">Promociones</button><button class="btn sec" data-a="copias">⚙️ Ajustes</button><button class="btn sec con-burbuja" data-a="recordatorios">Recordatorios${nRec ? `<span class="burbuja">${nRec}</span><span class="vh"> para hoy</span>` : ''}</button></div>
-    ${lista.length ? `<ul class="lista">${lista.map(c => {
-      const st = estadoFicha(c), p = peor(triaje(c));
-      return `<li><button data-id="${c.id}"><span class="ini">${esc((c.nombre || '?')[0].toUpperCase())}</span>
-        <span style="flex:1"><span class="nom">${esc(c.nombre)} ${esc(c.apellidos)}</span>
-        ${p !== 'verde' ? `<span class="etiqueta ${p}">${ETQ[p]}</span>` : ''}
-        ${st.firmada ? '<span class="etiqueta ok">Firmada</span>' : '<span class="etiqueta aviso">Sin firmar</span>'}
-        ${revisada(c) ? '' : '<span class="etiqueta ambar">Por revisar</span>'}
-        <br><span class="det">${serviciosElegidos(c).map(globoMini).join('')} ${esc(c.telefono || '')} · ${fecha(c.actualizada)}</span></span><span>›</span></button></li>`;
-    }).join('')}</ul>` : `<p class="vacio">${todas.length ? 'No hay ninguna clienta con ese nombre.' : 'Aún no hay fichas. Empieza con «Nueva clienta».'}</p>`}
+    ${avisoCopia}
+    <div id="lista-clientas">${listaHtml(filtro)}</div>
     <div class="fila" style="margin-top:28px">
       <button class="btn sec" data-a="copias">Ajustes: tarifa, correo, copias y mejoras</button>
       <span class="espacio"></span>
@@ -278,7 +347,7 @@ async function pantallaInicio(filtro = '') {
     </div>
   </main>`);
   const b = document.getElementById('buscar');
-  b.oninput = () => { clearTimeout(b.t); b.t = setTimeout(() => pantallaInicio(b.value).then(() => { const n = document.getElementById('buscar'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 250); };
+b.oninput = () => { document.getElementById('lista-clientas').innerHTML = listaHtml(b.value); };   // solo cambia la lista: el campo no se toca
   $app.onclick = e => {
     const t = e.target.closest('[data-a],[data-id]'); if (!t) return;
     if (t.dataset.id) return abrirClienta(t.dataset.id);
@@ -296,7 +365,7 @@ function huellaFicha(c) { return JSON.stringify([c.salud || {}, c.consent || {},
 async function acciones(a) {
   if (a === 'bloquear') { cerrarCamara(); return pantallaBloqueo(); }
   if (a === 'inicio') return pantallaInicio();
-  if (a === 'nueva') { S.clienta = nuevaClienta(); S.pestana = 'datos'; return pantallaFicha(); }
+  if (a === 'nueva') { S.clienta = nuevaClienta(); S.guardadoTxt = null; S.pestana = 'datos'; return pantallaFicha(); }
   if (a === 'nueva-clienta') { S.clienta = nuevaClienta(); return pantallaPreClienta(); }
   if (a === 'promociones') return pantallaPromos();
   if (a === 'recordatorios') return pantallaRecordatorios();
@@ -318,9 +387,10 @@ function nuevaClienta() {
     creada: new Date().toISOString(), valoracion: { inicio: new Date().toISOString() }, nueva: true };
 }
 async function abrirClienta(id) {
-  S.clienta = await DB.una('clientas', id);
+  S.clienta = await DB.una('clientas', id); if (!S.clienta) return pantallaInicio();
+  S.pantalla = 'ficha';
   S.clienta.servicios ??= []; S.clienta.fototipo ??= { r: [] }; S.clienta.condicion ??= { pct: 0, motivo: '' }; S.clienta.promos ??= { acepta: false, temas: [], canales: ['whatsapp'] };
-  S.pestana = 'datos'; S.seleccion = []; S.sesion = null; S.comparando = null; S.fotoArea = null; S.fotoMomento = null; S.montajes = {}; S.presu = null; pantallaFicha();
+  S.pestana = 'datos'; S.seleccion = []; S.sesion = null; S.comparando = null; S.fotoArea = null; S.fotoMomento = null; S.montajes = {}; S.presu = null; S.guardadoTxt = JSON.stringify(S.clienta); pantallaFicha();
 }
 
 // ---------- ficha ----------
@@ -331,11 +401,11 @@ async function guardarClienta(silencioso) {
     : (!c.sinCorreo && !correoValido(c.email)) ? 'Falta un correo válido (o marca «No tiene correo»)'
     : (c.dni = limpiarDni(c.dni)) && !dniValido(c.dni) ? 'El DNI o NIE no es correcto (revisa los números y la letra)'
     : !c.dni && exigeDni(c, silencioso) ? 'Falta el DNI o NIE (obligatorio para facturar)' : '';
-  if (falta) { avisar(falta); if (!S.modoClienta) { S.pestana = 'datos'; pantallaFicha(); } return false; }
+  if (falta) { if (!c.nueva || c.incompleta) await volcarClienta(c); avisar(falta); if (!S.modoClienta) { S.pestana = 'datos'; pantallaFicha(); } return false; }
   c.busqueda = normal(`${c.nombre} ${c.apellidos} ${c.telefono} ${c.email}`);
   c.actualizada = new Date().toISOString();
-  delete c.nueva;
-  await DB.guardar('clientas', c);
+  delete c.nueva; delete c.incompleta;
+  await DB.guardar('clientas', c); if (S.clienta === c) S.guardadoTxt = JSON.stringify(c);
   if (!silencioso) avisar('Ficha guardada');
   enlazarBookitit(c);   // en segundo plano: no frena el guardado
   return true;
@@ -426,7 +496,7 @@ async function sincronizarBookitit(progreso = () => {}) {
       nueva.busqueda = normal(`${nueva.nombre} ${nueva.apellidos} ${nueva.telefono} ${nueva.email}`);
       await DB.guardar('clientas', nueva); app.push(nueva); porId.set(b.id, nueva); n.nuevas++;
     }
-    const pendientes = (await DB.todas('clientas')).filter(c => !c.bookititId && !c.bkAviso);
+    const pendientes = (await DB.todas('clientas')).filter(c => !c.bookititId && !c.bkAviso && !c.incompleta);
     const conDni = pendientes.filter(c => c.dni); n.sinDni = pendientes.length - conDni.length;
     for (let i = 0; i < conDni.length; i += 25) {
       progreso(`Creando en Bookitit las de la app… ${i} de ${conDni.length}`);
@@ -459,8 +529,9 @@ async function enlazarBookitit(c) {
   } catch (e) { if (!S.modoClienta) avisar('Bookitit: ' + e.message); }
   finally { enlazando.delete(c.id); }
 }
+let turnoFicha = 0;
 async function pantallaFicha() {
-  S.pantalla = 'ficha';
+  const turno = ++turnoFicha; S.pantalla = 'ficha';
   const c = S.clienta, st = estadoFicha(c), t = triaje(c), p = peor(t);
   const titulo = c.nombre ? esc(`${c.nombre} ${c.apellidos}`) : 'Nueva clienta';
   const marca = { verde: '', aviso: ' ●', ambar: ' ●', rojo: ' ●' };
@@ -473,6 +544,7 @@ async function pantallaFicha() {
   if (S.pestana === 'sesiones') cuerpo = await vistaSesiones(c);
   if (S.pestana === 'fotos') cuerpo = await vistaFotos(c);
   if (S.pestana === 'presupuestos') cuerpo = await vistaPresupuestos(c);
+  if (turno !== turnoFicha || S.clienta !== c || S.pantalla !== 'ficha') return;
   pintar(`${barra(titulo, 'inicio')}<main>
     <nav class="pestanas no-imprimir">${tabs.map(([k, tt]) => `<button data-tab="${k}" class="${S.pestana === k ? 'on' : ''}">${tt}</button>`).join('')}</nav>
     ${st.cambiada ? '<div class="nota no-imprimir">Ha cambiado algo después de firmar (respuestas, servicios o permisos). Pide a la clienta que revise y vuelva a firmar.</div>' : ''}
@@ -498,15 +570,22 @@ async function pantallaFicha() {
     }
   };
   $app.onchange = e => {
-    const tg = e.target;
+    const tg = e.target; ponerMayusculas(tg, c);
     if (tg.dataset.cons) { c.consent[tg.dataset.cons] = tg.checked; pantallaFicha(); }
-    if (tg.dataset.f === 'nacimiento') pantallaFicha();
+    if (tg.dataset.f === 'nacimiento') repintarSuave();
     if (tg.id === 'autorizacion' && S.sesion) { S.sesion.autorizacion = tg.checked; pantallaFicha(); }
     if (tg.id === 'sincorreo') { c.sinCorreo = tg.checked; }
-    if (S.presu && (tg.dataset.pl || tg.id === 'dtovalor')) { const y = scrollY; pantallaFicha().then(() => scrollTo(0, y)); }
+    if (S.presu && (tg.dataset.pl || tg.id === 'dtovalor')) repintarSuave();
     if (S.presu && tg.id === 'dtotipo') { S.presu.dto.tipo = tg.value; S.presu.cambiado = true; const y = scrollY; pantallaFicha().then(() => scrollTo(0, y)); }
     if (tg.dataset.msel) { S.montajes ||= {}; (S.montajes[tg.dataset.marea] ||= {})[tg.dataset.msel] = tg.value; S.comparando = null; const y = scrollY; pantallaFicha().then(() => scrollTo(0, y)); }
   };
+}
+// Al terminar de escribir (nunca mientras se escribe): nombre todo en minúsculas → «Lucía de la Cruz». Si ya lleva mayúsculas, no se toca.
+function ponerMayusculas(tg, c) {
+  const f = tg.dataset.f, v = (tg.value || '').trim();
+  if (f === 'dni') { c.dni = tg.value = limpiarDni(v); return; }
+  if (!['nombre', 'apellidos'].includes(f) || !v || v !== v.toLowerCase()) return;
+  c[f] = tg.value = v.replace(/\s+/g, ' ').replace(/(^|[\s-])(\p{L}+)/gu, (m, a, w, pos) => pos && /^(de|del|la|las|los|y|e)$/.test(w) ? m : a + w[0].toUpperCase() + w.slice(1));
 }
 function vistaDatos(c) {
   const campo = (f, t, tipo = 'text', extra = '') => `<label class="campo"><span>${t}</span><input type="${tipo}" data-f="${f}" value="${esc(c[f])}" ${extra}></label>`;
@@ -514,7 +593,7 @@ function vistaDatos(c) {
   return `<section class="tarjeta">
     <div class="rejilla">
       ${campo('nombre', 'Nombre *', 'text', 'autocomplete="off"')}${campo('apellidos', 'Apellidos *', 'text', 'autocomplete="off"')}
-      ${campo('dni', c.importada && !c.dni ? (c.bkBuscada ? 'DNI o NIE (no está en Bookitit: pídeselo)' : 'DNI o NIE (se trae de Bookitit)') : 'DNI o NIE * (para facturar)', 'text', 'autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"')}
+      ${campo('dni', c.importada && !c.dni ? (c.bkBuscada ? 'DNI o NIE (no está en Bookitit: pídeselo)' : 'DNI o NIE (se trae de Bookitit)') : 'DNI o NIE * (para facturar)', 'text', 'style="text-transform:uppercase"')}
       <div class="campo"><span>Bookitit</span><div style="padding-top:8px">${c.bookititId ? '<span class="etiqueta ok">✓ Enlazada con Bookitit</span>'
         : c.bkAviso ? `<span class="etiqueta">${esc(c.bkAviso)}</span> <button class="btn sec" data-a="bk-reintentar">Ya está revisado, reintentar</button>`
         : '<span style="color:var(--suave)">Aún no enlazada: se hace sola al guardar.</span>'}</div></div>
@@ -536,7 +615,7 @@ function vistaDatos(c) {
       <label class="campo"><span>Motivo</span><input type="text" data-cond="motivo" value="${esc(c.condicion?.motivo || '')}" placeholder="Familiar, usuaria de Orixe…"></label></div>
     ${min ? `<p style="color:var(--suave);font-size:.9rem">Valoración completa (ficha → firma) en ${min} min.</p>` : ''}
     <div class="fila fin">
-      ${c.nueva ? '' : '<button class="btn peligro" data-a="borrar">Borrar ficha</button><span class="espacio"></span>'}
+      ${c.nueva && !c.incompleta ? '' : '<button class="btn peligro" data-a="borrar">Borrar ficha</button><span class="espacio"></span>'}
       <button class="btn sec" data-a="pasar-clienta">Pasar la tablet a la clienta</button>
       <button class="btn" data-a="guardar-sig">${c.nueva ? 'Guardar y seguir al cuestionario' : 'Guardar'}</button>
     </div></section>`;
@@ -608,13 +687,15 @@ function vistaFirma(c, st) {
 }
 
 // Firma con el lápiz o el dedo
-let firmaVacia = true;
-function montarFirma() {
+let firmaVacia = true, firmaHecha = null;      // firmaHecha: lo dibujado, para no perderlo si se repinta la página antes de aceptar
+function montarFirma(limpiar) {
+  if (limpiar || firmaHecha?.id !== S.clienta?.id) firmaHecha = null;
   const cv = document.getElementById('firma'); if (!cv) return;
   const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   cv.width = r.width * dpr; cv.height = r.height * dpr;
   const g = cv.getContext('2d'); g.scale(dpr, dpr); g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#1E2B45';
   firmaVacia = true; let ant = null;
+  if (firmaHecha) { firmaVacia = false; const im = new Image(); im.onload = () => g.drawImage(im, 0, 0, r.width, r.height); im.src = firmaHecha.img; }
   const pos = e => { const b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top, p: e.pressure || .5 }; };
   cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); ant = pos(e); };
   cv.onpointermove = e => {
@@ -622,14 +703,25 @@ function montarFirma() {
     g.lineWidth = 1.2 + p.p * 3; g.beginPath(); g.moveTo(ant.x, ant.y); g.lineTo(p.x, p.y); g.stroke();
     ant = p; firmaVacia = false;
   };
-  cv.onpointerup = cv.onpointercancel = () => { ant = null; };
+  cv.onpointerup = cv.onpointercancel = () => { ant = null; if (!firmaVacia) firmaHecha = { id: S.clienta?.id, img: cv.toDataURL('image/png') }; };
 }
 
+// Al volver a la lista se guarda siempre. Si faltan datos obligatorios, la ficha queda marcada para terminarla otro día.
+async function salirDeFicha(c) {
+  if ((S.sesion?.nueva || S.presu?.cambiado) && !confirm(`${S.sesion?.nueva ? 'La sesión' : 'El presupuesto'} está sin guardar. ¿Salir y perderlo?`)) return;
+  if (c.nueva && !c.incompleta) {
+    if (![c.nombre, c.apellidos, c.telefono, c.email, c.dni, c.notas].some(x => (x || '').trim())) return pantallaInicio();
+    c.incompleta = true;
+  }
+  await volcarClienta(c);
+  if (c.incompleta) avisar('Guardada sin terminar: faltan datos obligatorios'); else enlazarBookitit(c);
+  return pantallaInicio();
+}
 async function manejarFicha(e) {
   const c = S.clienta, t = e.target.closest('button'); if (!t) return;
   if (t.dataset.tab) {
     if (c.nueva && t.dataset.tab !== 'datos' && !(await guardarClienta(true))) return;
-    S.pestana = t.dataset.tab; S.sesion = null; S.presu = null; return pantallaFicha();
+    S.pestana = t.dataset.tab; if (!S.sesion?.nueva) S.sesion = null; if (!S.presu?.cambiado) S.presu = null; return pantallaFicha();   // lo que está a medias se conserva
   }
   if (t.dataset.serv) { const s = t.dataset.serv, i = c.servicios.indexOf(s); i >= 0 ? c.servicios.splice(i, 1) : c.servicios.push(s); return pantallaFicha(); }
   if (t.dataset.q) { c.salud[t.dataset.q] = { ...(c.salud[t.dataset.q] || {}), r: t.dataset.r }; return pantallaFicha(); }
@@ -664,7 +756,7 @@ async function manejarFicha(e) {
   if (t.dataset.quitar && S.presu) { S.presu.lineas.splice(+t.dataset.quitar, 1); S.presu.cambiado = true; return pantallaFicha(); }
   if (t.dataset.dtorap !== undefined && S.presu) { S.presu.dto = { tipo: '%', valor: +t.dataset.pct, motivo: t.dataset.dtorap }; S.presu.cambiado = true; const y = scrollY; await pantallaFicha(); return scrollTo(0, y); }
   const a = t.dataset.a;
-  if (a === 'inicio') { if (!c.nueva) await guardarClienta(true); return pantallaInicio(); }
+  if (a === 'inicio') return salirDeFicha(c);
   if (a === 'bk-reintentar') { delete c.bkAviso; delete c.bkBuscada; if (await guardarClienta(true)) avisar('Buscando en Bookitit…'); return pantallaFicha(); }
   if (a === 'bloquear' || a === 'mejora') return acciones(a);
   if (['nuevo-presu', 'cerrar-presu', 'add-linea', 'add-libre', 'estado-presu', 'imprimir-presu', 'whatsapp-presu', 'guardar-presu', 'enviar-presu'].includes(a)) return accionPresupuesto(a, t);
@@ -691,10 +783,10 @@ async function manejarFicha(e) {
     return pantallaFicha();
   }
   if (a === 'guardar-firma') { if (await guardarClienta(true)) { S.pestana = 'firma'; pantallaFicha(); } }
-  if (a === 'limpiar-firma') montarFirma();
+  if (a === 'limpiar-firma') montarFirma(true);
   if (a === 'firmar') {
     if (firmaVacia) return avisar('Falta la firma');
-    c.firma = { img: document.getElementById('firma').toDataURL('image/png'), fecha: new Date().toISOString(), huella: huellaFicha(c) };
+    c.firma = { img: document.getElementById('firma').toDataURL('image/png'), fecha: new Date().toISOString(), huella: huellaFicha(c) }; firmaHecha = null;
     if (c.valoracion && !c.valoracion.fin) c.valoracion.fin = c.firma.fecha;
     await guardarClienta(true); avisar('Consentimiento firmado'); pantallaFicha();
   }
@@ -715,6 +807,7 @@ async function manejarFicha(e) {
     const n = prompt(`Para borrar la ficha, sus sesiones y TODAS sus fotos, escribe el nombre: ${c.nombre}`);
     if (n === null) return;
     if (normal(n.trim()) !== normal(c.nombre.trim())) return avisar('El nombre no coincide: no se ha borrado');
+    c.borrada = true; clearTimeout(autoT);      // que el guardado automático no la vuelva a crear
     for (const f of await DB.fotosDe(c.id)) await DB.borrar('fotos', f.id);
     for (const s of await DB.sesionesDe(c.id)) await DB.borrar('sesiones', s.id);
     for (const p of await DB.presupuestosDe(c.id)) await DB.borrar('presupuestos', p.id);
@@ -735,7 +828,7 @@ async function manejarFicha(e) {
   if (a === 'cerrar-comparar') { S.comparando = null; pantallaFicha(); }
   if (a === 'guardar-sesion') return guardarSesion();
   if (a === 'cerrar-sesion') { S.sesion = null; return pantallaFicha(); }
-  if (a === 'ir-cuestionario') { S.sesion = null; S.pestana = 'salud'; return pantallaFicha(); }
+  if (a === 'ir-cuestionario') { if (!S.sesion?.nueva) S.sesion = null; S.pestana = 'salud'; return pantallaFicha(); }
   if (a === 'cuidados') return enviarCuidados(t.dataset.grupo);
 }
 
@@ -1284,6 +1377,48 @@ async function pdfConsentimiento(c) {
 let flujo = null;
 function cerrarCamara() { if (flujo) { flujo.getTracks().forEach(t => t.stop()); flujo = null; } document.querySelector('.camara')?.remove(); }
 
+// Enciende la cámara trasera. Devuelve false si no se pudo (y explica por qué) o si se cerró antes de abrirse.
+async function encenderCamara(capa, alternativa) {
+  const video = capa.querySelector('video'), boton = capa.querySelector('.disparo'), visor = capa.querySelector('.visor');
+  boton.disabled = true;
+  const aviso = document.createElement('div'); aviso.className = 'cam-aviso'; aviso.textContent = 'Abriendo la cámara…'; visor.appendChild(aviso);
+  const pedir = async () => {
+    const f = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false });
+    if (!capa.isConnected) { f.getTracks().forEach(t => t.stop()); return false; }      // se cerró mientras se abría
+    if (flujo) flujo.getTracks().forEach(t => t.stop());
+    flujo = f; video.srcObject = f; await video.play().catch(() => {});
+    for (let k = 0; k < 50 && !video.videoWidth; k++) await new Promise(r => setTimeout(r, 100));
+    if (!video.videoWidth) throw new Error('sin imagen');
+    aviso.remove(); boton.disabled = false;
+    return true;
+  };
+  const fallo = err => {
+    if (!capa.isConnected) return;
+    boton.disabled = true;
+    const n = err?.name;
+    aviso.innerHTML = `<b>${n === 'NotAllowedError' ? 'La tablet no deja usar la cámara a la app' : n === 'NotReadableError' ? 'Otra aplicación está usando la cámara' : 'No se pudo abrir la cámara'}</b>
+      <p>${n === 'NotAllowedError' ? 'Ajustes de la tablet → Aplicaciones → Chrome → Permisos → Cámara → Permitir. Luego pulsa «Reintentar».' : 'Cierra las demás aplicaciones que usen la cámara y pulsa «Reintentar».'}</p>
+      <div class="fila" style="justify-content:center"><button class="btn coral" data-reintentar>Reintentar</button><button class="btn sec" style="color:#fff;border-color:#fff" data-sistema>Usar la cámara de la tablet</button></div>`;
+    visor.appendChild(aviso);
+    aviso.querySelector('[data-reintentar]').onclick = () => { aviso.textContent = 'Abriendo la cámara…'; pedir().catch(fallo); };
+    aviso.querySelector('[data-sistema]').onclick = () => { cerrarCamara(); alternativa(); };
+  };
+  // Al volver de otra app, Android puede haber cortado la cámara: se vuelve a encender sola.
+  const volver = () => {
+    if (!capa.isConnected) return document.removeEventListener('visibilitychange', volver);
+    const pista = flujo?.getVideoTracks()[0];
+    if (!document.hidden && !boton.disabled && (!pista || pista.readyState === 'ended' || pista.muted)) { boton.disabled = true; aviso.textContent = 'Abriendo la cámara…'; visor.appendChild(aviso); pedir().catch(fallo); }
+  };
+  document.addEventListener('visibilitychange', volver);
+  try { return await pedir(); } catch (err) { fallo(err); return null; }
+}
+async function fotoDelVisor(video) {
+  if (!video.videoWidth) throw new Error('sin imagen');
+  const blob = await recortar34(video, video.videoWidth, video.videoHeight);
+  if (!blob || blob.size < 1000) throw new Error('foto vacía');
+  return blob;
+}
+
 // Serie de fotos (2 a 5 según la zona): plan = { serie, area, servicio, momento, fechaSerie, pendientes: [índices de vista], ref: serie de referencia }
 async function empezarSerie() {
   const area = S.fotoArea; if (!area) return avisar('Elige la zona');
@@ -1327,10 +1462,6 @@ async function camaraSerie(plan) {
     else { fant.removeAttribute('src'); fant.style.display = 'none'; capa.querySelector('.lopac').style.display = 'none'; }
     capa.querySelector('[data-cam="repetir"]').style.visibility = ultima != null ? '' : 'hidden';
   };
-  try {
-    flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false });
-    video.srcObject = flujo;
-  } catch (err) { capa.remove(); avisar('Sin cámara en directo: se abre la del sistema, foto a foto'); return fotoDesdeArchivo(null, plan.servicio, { plan, vista: i }); }
   pinta();
   capa.querySelector('#opac').addEventListener('input', e => { fant.style.opacity = e.target.value / 100; });
   capa.querySelector('#rejilla').onchange = e => { capa.querySelector('.guias').style.display = e.target.checked ? '' : 'none'; };
@@ -1339,24 +1470,26 @@ async function camaraSerie(plan) {
     if (b.dataset.ir != null) { i = +b.dataset.ir; return pinta(); }
     if (b.dataset.cam === 'repetir') { i = ultima; return pinta(); }
     if (b.dataset.cam === 'cerrar') { cerrarCamara(); return finSerie(plan); }
-    b.disabled = true;
-    const blob = await recortar34(video, video.videoWidth, video.videoHeight);
-    plan.hechas[i] = await guardarFotoSerie(plan, i, blob); ultima = i;
+    if (b.disabled) return; b.disabled = true;
+    try { plan.hechas[i] = await guardarFotoSerie(plan, i, await fotoDelVisor(video)); ultima = i; }
+    catch (err) { b.disabled = false; return /imagen|vacía/.test(err.message) ? avisar('La foto no ha salido. Espera a ver la imagen y repite') : errorGuardar(err); }
     const fl = capa.querySelector('.flash'); fl.textContent = `✓ ${vs[i].n}`; fl.classList.add('ver'); setTimeout(() => fl.classList.remove('ver'), 900);
     b.disabled = false;
     const sig = vs.map((_, k) => k).find(k => !plan.hechas[k] && k > i) ?? vs.map((_, k) => k).find(k => !plan.hechas[k]);
     if (sig == null) { cerrarCamara(); return finSerie(plan, true); }
     i = sig; pinta();
   };
+  await encenderCamara(capa, () => fotoDesdeArchivo(null, plan.servicio, { plan, vista: i }));
 }
 async function guardarFotoSerie(plan, vista, blob) {
-  const prev = plan.hechas[vista]; if (prev) await DB.borrar('fotos', prev.id);
+  const prev = plan.hechas[vista];
   const f = { id: DB.id(), clientaId: S.clienta.id, serie: plan.serie, area: plan.area, vista, vid: vistasDe(plan.area)[vista]?.id, momento: plan.momento, fechaSerie: plan.fechaSerie,
     zona: plan.area, servicio: plan.servicio, fecha: new Date().toISOString(), blob };
-  await DB.guardar('fotos', f); return f;
+  await DB.guardar('fotos', f); if (prev) await DB.borrar('fotos', prev.id);      // la anterior solo se quita cuando la nueva ya está guardada
+  return f;
 }
 async function finSerie(plan, completa) {
-  await guardarClienta(true); S.pestana = 'fotos'; S.fotoArea = null; S.fotoMomento = null; S.comparando = null;
+  await volcarClienta(S.clienta); S.pestana = 'fotos'; S.fotoArea = null; S.fotoMomento = null; S.comparando = null;
   const n = Object.keys(plan.hechas).length;
   avisar(completa ? (plan.momento === 'despues' ? 'Serie completa · montaje antes/después listo' : 'Serie del antes completa') : `Guardadas ${n} de ${vistasDe(plan.area).length}. Puedes completarla luego`);
   await pantallaFicha();
@@ -1380,18 +1513,16 @@ async function abrirCamara(zona, servicio) {
       <span class="espacio"></span><button class="disparo" data-cam="foto" aria-label="Hacer foto"></button></div>`;
   document.body.appendChild(capa);
   const video = capa.querySelector('video');
-  try {
-    flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false });
-    video.srcObject = flujo;
-  } catch (err) { capa.remove(); return fotoDesdeArchivo(zona, servicio); }
   capa.querySelector('#opac')?.addEventListener('input', e => { capa.querySelector('.fantasma').style.opacity = e.target.value / 100; });
   capa.querySelector('#rejilla').onchange = e => { capa.querySelector('.guias').style.display = e.target.checked ? '' : 'none'; };
   capa.onclick = async e => {
     const b = e.target.closest('[data-cam]'); if (!b) return;
     if (b.dataset.cam === 'cerrar') return cerrarCamara();
-    const blob = await recortar34(video, video.videoWidth, video.videoHeight);
-    cerrarCamara(); await guardarFoto(blob, zona, servicio);
+    if (b.disabled) return; b.disabled = true;
+    try { const blob = await fotoDelVisor(video); await guardarFoto(blob, zona, servicio); cerrarCamara(); }
+    catch (err) { b.disabled = false; return /imagen|vacía/.test(err.message) ? avisar('La foto no ha salido. Espera a ver la imagen y repite') : errorGuardar(err); }
   };
+  await encenderCamara(capa, () => fotoDesdeArchivo(zona, servicio));
 }
 // Recorta al centro en 3:4 vertical (como se ve en el visor) y guarda a 1440×1920 como máximo.
 async function recortar34(fuente, w, h) {
@@ -1407,16 +1538,18 @@ function fotoDesdeArchivo(zona, servicio, serie) {
   const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.capture = 'environment';
   i.onchange = async () => {
     const f = i.files[0]; if (!f) return;
+    try {
     const im = await createImageBitmap(f), blob = await recortar34(im, im.width, im.height);
     if (serie) { serie.plan.hechas[serie.vista] = await guardarFotoSerie(serie.plan, serie.vista, blob); return finSerie(serie.plan, Object.keys(serie.plan.hechas).length === vistasDe(serie.plan.area).length); }
     await guardarFoto(blob, zona, servicio);
+    } catch (err) { errorGuardar(err); }
   };
   if (!serie) avisar('Se abre la cámara del sistema (sin transparencia)');
   i.click();
 }
 async function guardarFoto(blob, zona, servicio) {
   await DB.guardar('fotos', { id: DB.id(), clientaId: S.clienta.id, zona, servicio, fecha: new Date().toISOString(), blob });
-  await guardarClienta(true); avisar('Foto guardada'); S.pestana = 'fotos'; pantallaFicha();
+  await volcarClienta(S.clienta); avisar('Foto guardada'); S.pestana = 'fotos'; pantallaFicha();
 }
 
 // ---------- copias de seguridad cifradas y mejoras ----------
@@ -1426,10 +1559,49 @@ async function clave(pass, sal) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: sal, iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
+// Copia DESEU2: [largo de la ficha en JSON (4 bytes)][JSON][fotos una detrás de otra], todo cifrado junto. Las fotos van sin convertir a texto (cabe mucho más).
+async function crearCopia(p) {
+  const clientas = await DB.todas('clientas'), sesiones = await DB.todas('sesiones'), presupuestos = await DB.todas('presupuestos'), crudas = await DB.todas('fotos');
+  const ajustes = {}; for (const k of ['tarifas', 'recordatorios', 'promociones', 'contadorPresu', 'agendasCitas', 'avisosCitas']) ajustes[k] = await DB.ajuste(k);
+  const bufs = [], fotos = [];
+  for (const { blob, ...f } of crudas) { if (!blob) continue; const b = new Uint8Array(await blob.arrayBuffer()); bufs.push(b); fotos.push({ ...f, tipo: blob.type, largo: b.length }); }
+  const meta = new TextEncoder().encode(JSON.stringify({ app: 'deseu-fichas', version: D.version, centro: S.centro, fecha: new Date().toISOString(), clientas, sesiones, presupuestos, fotos, mejoras: (await DB.ajuste('mejoras')) || [], ajustes }));
+  const datos = new Uint8Array(4 + meta.length + bufs.reduce((a, b) => a + b.length, 0));
+  new DataView(datos.buffer).setUint32(0, meta.length); datos.set(meta, 4);
+  let o = 4 + meta.length; for (const b of bufs) { datos.set(b, o); o += b.length; }
+  const sal = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const cif = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await clave(p, sal), datos);
+  return { blob: new Blob([new TextEncoder().encode('DESEU2'), sal, iv, cif], { type: 'application/octet-stream' }), fichas: clientas.length, sesiones: sesiones.length, fotos: fotos.length };
+}
+async function leerCopia(u, p) {      // lee las copias nuevas (DESEU2) y las antiguas (DESEU1)
+  const tipo = new TextDecoder().decode(u.slice(0, 6)); if (tipo !== 'DESEU1' && tipo !== 'DESEU2') throw new Error('formato');
+  const plano = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(22, 34) }, await clave(p, u.slice(6, 22)), u.subarray(34)));
+  if (tipo === 'DESEU1') { const d = JSON.parse(new TextDecoder().decode(plano)); d.fotos = d.fotos.map(({ tipo, ...x }) => ({ ...x, blob: new Blob([deb64(x.blob)], { type: tipo }) })); return d; }
+  const n = new DataView(plano.buffer).getUint32(0), d = JSON.parse(new TextDecoder().decode(plano.subarray(4, 4 + n)));
+  let o = 4 + n; d.fotos = d.fotos.map(({ tipo, largo, ...x }) => { const blob = new Blob([plano.slice(o, o + largo)], { type: tipo }); o += largo; return { ...x, blob }; });
+  return d;
+}
+// Qué hay guardado en esta tablet y si está protegido
+async function estadoDatos() {
+  const [cl, se, pr, fo] = await Promise.all(['clientas', 'sesiones', 'presupuestos', 'fotos'].map(x => DB.todas(x)));
+  const e = navigator.storage?.estimate ? await navigator.storage.estimate() : {}, fijo = navigator.storage?.persisted ? await navigator.storage.persisted() : false;
+  const malas = fo.filter(f => !f.blob || !f.blob.size).length, bytes = fo.reduce((a, f) => a + (f.blob?.size || 0), 0), ids = new Set(cl.map(c => c.id));
+  return { fichas: cl.length, rellenas: cl.filter(c => Object.keys(c.salud || {}).length).length, firmadas: cl.filter(c => c.firma).length, sesiones: se.length, presupuestos: pr.length, fotos: fo.length, mb: bytes / 1048576,
+    libre: e.quota ? (e.quota - e.usage) / 1073741824 : null, fijo, malas, sueltas: fo.filter(f => !ids.has(f.clientaId)).length };
+}
 async function pantallaCopias() {
+  const E = await estadoDatos();
   const ultima = await DB.ajuste('ultimaCopia'), mejoras = (await DB.ajuste('mejoras')) || [];
   const cs = (await DB.ajuste('correoScript')) || '', ct = (await DB.ajuste('correoToken')) || '', ea = !!(await DB.ajuste('envioAuto')), bkSync = await DB.ajuste('bkSync');
   pintar(`${barra('Ajustes', 'inicio')}<main>
+    <section class="tarjeta"><h2>Dónde está todo guardado</h2>
+      <p>En la memoria interna de <b>esta tablet</b>, dentro de la app. No está en internet ni en la galería de fotos.</p>
+      <ul><li><b>${E.fichas}</b> fichas · <b>${E.rellenas}</b> con cuestionario · <b>${E.firmadas}</b> firmadas</li>
+        <li><b>${E.sesiones}</b> sesiones · <b>${E.presupuestos}</b> presupuestos · <b>${E.fotos}</b> fotos (${E.mb.toFixed(1)} MB)</li>
+        ${E.libre != null ? `<li>Espacio libre para la app: ${E.libre.toFixed(1)} GB</li>` : ''}
+        <li>${E.fijo ? '✓ Protegido: Android no lo borrará para hacer sitio' : '⚠ Sin proteger: abre la app siempre desde su icono y no borres los datos de Chrome'}</li>
+        <li>${E.malas || E.sueltas ? `⚠ ${E.malas} fotos dañadas y ${E.sueltas} sin ficha: avisa a Adrián` : '✓ Revisado: no hay fotos dañadas'}</li></ul>
+      <div class="nota">Si se borra la app, se borran los datos de Chrome o se rompe la tablet, se pierde todo. La copia de seguridad de abajo es lo único que lo evita.</div></section>
     <section class="tarjeta"><h2>Tarifa</h2><p>Precios de los servicios y productos para los presupuestos. Se pueden cambiar, ocultar o añadir.</p>
       <button class="btn" data-a="tarifas">Editar la tarifa</button></section>
     <section class="tarjeta"><h2>Envío automático de presupuestos por correo</h2>
@@ -1454,14 +1626,14 @@ async function pantallaCopias() {
       <div class="rejilla"><label class="campo"><span>Contraseña de la copia (mínimo 10 caracteres)</span><input type="password" id="p1" autocomplete="new-password"></label>
       <label class="campo"><span>Repite la contraseña</span><input type="password" id="p2" autocomplete="new-password"></label></div>
       <div class="nota">Apunta la contraseña en un lugar seguro fuera de la tablet. Si se pierde, la copia no se puede recuperar.</div>
-      <button class="btn" data-a="exportar-copia">Crear copia cifrada</button></section>
+      <button class="btn" data-a="exportar-copia">Crear copia cifrada</button><div id="rescopia"></div></section>
     <section class="tarjeta"><h2>Mejoras apuntadas (${mejoras.length})</h2>
       <p style="color:var(--suave)">Lo que el equipo apunta con el botón 💡. Se revisa una vez al mes (ver «Proceso de mejora»). No incluyas datos de clientas.</p>
       ${mejoras.length ? `<ul>${mejoras.slice().reverse().map(m => `<li>${fecha(m.fecha)} · <i>${esc(m.pantalla)}</i> · ${esc(m.texto)}</li>`).join('')}</ul>
       <button class="btn sec" data-a="compartir-mejoras">Compartir la lista</button>` : '<p class="vacio">Aún no hay ninguna.</p>'}</section>
     <section class="tarjeta"><h2>Recuperar una copia</h2>
       <p>Sustituye todas las fichas de esta tablet por las de la copia.</p>
-      <label class="campo"><span>Archivo .deseu</span><input type="file" id="arch" accept=".deseu,application/octet-stream"></label>
+      <label class="campo"><span>Archivo .deseu</span><input type="file" id="arch" accept=".deseu,.txt,application/octet-stream,text/plain"></label>
       <label class="campo"><span>Contraseña</span><input type="password" id="p3"></label>
       <button class="btn peligro" data-a="importar-copia">Recuperar copia</button></section></main>`);
   $app.onclick = async e => {
@@ -1507,35 +1679,38 @@ async function pantallaCopias() {
       const p = document.getElementById('p1').value;
       if (p.length < 10) return avisar('La contraseña es demasiado corta');
       if (p !== document.getElementById('p2').value) return avisar('Las contraseñas no coinciden');
-      t.disabled = true; t.textContent = 'Cifrando…';
-      const clientas = await DB.todas('clientas'), sesiones = await DB.todas('sesiones'), presupuestos = await DB.todas('presupuestos');
-      const ajustes = { tarifas: await DB.ajuste('tarifas'), recordatorios: await DB.ajuste('recordatorios'), promociones: await DB.ajuste('promociones'), contadorPresu: await DB.ajuste('contadorPresu') };
-      const fotos = await Promise.all((await DB.todas('fotos')).map(async f => ({ ...f, blob: b64(await f.blob.arrayBuffer()), tipo: f.blob.type })));
-      const datos = new TextEncoder().encode(JSON.stringify({ app: 'deseu-fichas', version: D.version, centro: S.centro, fecha: new Date().toISOString(), clientas, sesiones, presupuestos, fotos, mejoras, ajustes }));
-      const sal = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-      const cif = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await clave(p, sal), datos);
-      const blob = new Blob([new TextEncoder().encode('DESEU1'), sal, iv, cif], { type: 'application/octet-stream' });
-      await DB.fijar('ultimaCopia', new Date().toISOString());
-      await compartirODescargar(blob, `copia-${S.centro}-${hoy()}.deseu`, 'Copia de seguridad cifrada');
-      pantallaCopias();
+      t.disabled = true; t.textContent = 'Preparando la copia…';
+      try { S.copia = await crearCopia(p); } catch (err) { console.error(err); t.disabled = false; t.textContent = 'Crear copia cifrada'; return alert('No se ha podido crear la copia. Cierra la app, ábrela y repite. Si vuelve a pasar, avisa a Adrián.'); }
+      const C = S.copia;
+      document.getElementById('rescopia').innerHTML = `<div class="nota" style="margin-top:14px"><b>Copia lista</b>: ${C.fichas} fichas, ${C.sesiones} sesiones y ${C.fotos} fotos (${(C.blob.size / 1048576).toFixed(1)} MB). <b>Falta guardarla fuera de la tablet:</b>
+        <div class="fila" style="margin-top:10px">${C.blob.size < 45e6 ? '<button class="btn coral" data-a="copia-drive">Enviar a Drive</button>' : ''}<button class="btn sec" data-a="copia-descargas">Guardar en Descargas</button></div>
+        ${C.blob.size < 45e6 ? '' : '<p>Pesa demasiado para enviarla directamente: guárdala en Descargas y súbela a Drive desde la app de Drive (botón + → Subir).</p>'}</div>`;
+      t.textContent = 'Copia creada'; return;
+    }
+    if (a === 'copia-drive' || a === 'copia-descargas') {
+      const C = S.copia; if (!C) return;
+      const nombre = `copia-${S.centro}-${hoy()}`;
+      if (a === 'copia-drive') {      // con .txt porque Android no deja compartir archivos de tipos desconocidos (va cifrado igual)
+        const f = new File([C.blob], nombre + '.deseu.txt', { type: 'text/plain' });
+        try { await navigator.share({ files: [f], title: 'Copia de seguridad cifrada De Seu' }); }
+        catch (e) { return avisar(e.name === 'AbortError' ? 'No se ha enviado' : 'No se puede enviar directamente: usa «Guardar en Descargas»'); }
+      } else {
+        const l = document.createElement('a'); l.href = URL.createObjectURL(C.blob); l.download = nombre + '.deseu'; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 60000);
+        alert('Guardada en Descargas de esta tablet.\n\nAhora súbela a Drive (app Drive → + → Subir). Si se queda solo en la tablet, no protege de una rotura o un robo.');
+      }
+      await DB.fijar('ultimaCopia', new Date().toISOString()); S.copia = null; avisar('Copia hecha'); return pantallaCopias();
     }
     if (a === 'importar-copia') {
       const f = document.getElementById('arch').files[0], p = document.getElementById('p3').value;
       if (!f || !p) return avisar('Elige el archivo y escribe la contraseña');
       try {
-        const u = new Uint8Array(await f.arrayBuffer());
-        if (new TextDecoder().decode(u.slice(0, 6)) !== 'DESEU1') throw new Error('formato');
-        const plano = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(22, 34) }, await clave(p, u.slice(6, 22)), u.slice(34));
-        const d = JSON.parse(new TextDecoder().decode(plano));
+        const d = await leerCopia(new Uint8Array(await f.arrayBuffer()), p);
         if (d.centro !== S.centro) return avisar(`Esta copia es de ${D.centros[d.centro]?.nombre || d.centro}: entra con ese centro`);
-        if (!confirm(`La copia es del ${fecha(d.fecha)} con ${d.clientas.length} fichas. Se borrará lo que hay ahora en la tablet. ¿Seguir?`)) return;
-        await DB.vaciar();
-        for (const c of d.clientas) await DB.guardar('clientas', c);
-        for (const s of d.sesiones || []) await DB.guardar('sesiones', s);
-        for (const p of d.presupuestos || []) await DB.guardar('presupuestos', p);
+        const ahora = (await DB.todas('clientas')).length;
+        if (!confirm(`La copia es del ${fecha(d.fecha)} con ${d.clientas.length} fichas y ${d.fotos.length} fotos. SUSTITUYE las ${ahora} fichas que hay ahora en la tablet. ¿Seguir?`)) return;
+        await DB.sustituir({ clientas: d.clientas, sesiones: d.sesiones || [], presupuestos: d.presupuestos || [], fotos: d.fotos });      // o todo o nada
         for (const [k, v] of Object.entries(d.ajustes || {})) if (v != null) await DB.fijar(k, v);
         await cargarTarifas();
-        for (const x of d.fotos) await DB.guardar('fotos', { ...x, blob: new Blob([deb64(x.blob)], { type: x.tipo }) });
         if (d.mejoras) await DB.fijar('mejoras', d.mejoras);
         avisar('Copia recuperada'); pantallaInicio();
       } catch (err) { avisar('No se pudo abrir: contraseña incorrecta o archivo dañado'); }
@@ -1678,7 +1853,7 @@ async function modoClienta(paso = 0) {
     const campo = (f, t, tipo = 'text', extra = '') => `<label class="campo"><span>${t}</span><input type="${tipo}" data-f="${f}" value="${esc(c[f])}" ${extra}></label>`;
     cuerpo = `<h1>Hola, <em class="cur">te damos la bienvenida</em></h1><p>Antes de empezar necesitamos unos datos. Tardarás unos 5 minutos.</p>
       <div class="rejilla">${campo('nombre', 'Nombre *', 'text', 'autocomplete="off"')}${campo('apellidos', 'Apellidos *', 'text', 'autocomplete="off"')}
-      ${campo('dni', 'DNI o NIE * (para tu factura)', 'text', 'autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"')}
+      ${campo('dni', 'DNI o NIE * (para tu factura)', 'text', 'style="text-transform:uppercase"')}
       ${campo('telefono', 'WhatsApp * (para avisarte de tus citas)', 'tel', 'inputmode="tel"')}${campo('email', 'Correo electrónico * (para enviarte tu presupuesto)', 'email', 'autocomplete="off" inputmode="email"')}
       ${campo('nacimiento', 'Fecha de nacimiento', 'date')}
       <label class="campo"><span>¿Cómo nos conociste?</span><select data-f="origen">${['', 'Instagram', 'Recomendación', 'Pasaba por Coia', 'Google', 'Orixe', 'Otro'].map(o => `<option ${c.origen === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label></div>
@@ -1735,7 +1910,7 @@ async function modoClienta(paso = 0) {
     if (tg.dataset.det) c.salud[tg.dataset.det] = { ...(c.salud[tg.dataset.det] || {}), d: tg.value };
   };
   $app.onchange = e => {
-    const tg = e.target;
+    const tg = e.target; ponerMayusculas(tg, c);
     if (tg.id === 'sincorreo') c.sinCorreo = tg.checked;
     if (tg.dataset.cons) c.consent[tg.dataset.cons] = tg.checked;
     if (tg.id === 'promoacepta') c.promos.acepta = tg.checked;
@@ -1750,11 +1925,11 @@ async function modoClienta(paso = 0) {
     if (t.dataset.q) { c.salud[t.dataset.q] = { ...(c.salud[t.dataset.q] || {}), r: t.dataset.r }; const y = scrollY; await modoClienta(paso); scrollTo(0, y); return; }
     if (t.dataset.qm) { marcarItem(c, t.dataset.qm, t.dataset.it); const y = scrollY; await modoClienta(paso); scrollTo(0, y); return; }
     if (t.dataset.ft) { c.fototipo.r[+t.dataset.ft] = +t.dataset.pt; const y = scrollY; await modoClienta(paso); scrollTo(0, y); return; }
-    if (t.dataset.redes) { c.consent.redes = t.dataset.redes; const y = scrollY; await modoClienta(paso); scrollTo(0, y); montarFirma(); return; }
+    if (t.dataset.redes) { c.consent.redes = t.dataset.redes; const y = scrollY; await modoClienta(paso); scrollTo(0, y); return; }
     const a = t.dataset.cli;
     if (a === 'salir') return salirModoClienta();
     if (a === 'atras') return modoClienta(paso - 1);
-    if (a === 'borrar-firma') return montarFirma();
+    if (a === 'borrar-firma') return montarFirma(true);
     if (a === 'ninguna') {
       const { preguntas } = preguntasDeSeccion(c, +id.slice(4));
       preguntas.forEach(q => { if (!c.salud[q.id]?.r) c.salud[q.id] = { r: respuestaVacia(q) }; });
@@ -1787,7 +1962,7 @@ async function modoClienta(paso = 0) {
       const oblig = ['datos', 'veracidad', ...gruposConsent(c)];
       if (!oblig.every(k => c.consent[k])) return error('Para poder tratarte hace falta aceptar los apartados marcados con *.');
       if (firmaVacia) return error('Falta tu firma.');
-      c.firma = { img: document.getElementById('firma').toDataURL('image/png'), fecha: new Date().toISOString(), huella: huellaFicha(c), porClienta: true };
+      c.firma = { img: document.getElementById('firma').toDataURL('image/png'), fecha: new Date().toISOString(), huella: huellaFicha(c), porClienta: true }; firmaHecha = null;
       if (c.valoracion && !c.valoracion.fin) c.valoracion.fin = c.firma.fecha;
     }
     await guardarClienta(true);
@@ -2443,14 +2618,21 @@ async function enviarCorreoPromo(p, c) {
 // ---------- arranque ----------
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => reg.update()).catch(() => {});
-  // Cuando llega una versión nueva: se recarga sola, pero nunca con una ficha abierta (se espera a volver a la lista).
-  // (la primera vez que se instala no hay versión vieja que cambiar: no se recarga)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {}); });
+  // Versión nueva: se recarga sola en la pantalla del PIN. Si se está trabajando, espera al siguiente bloqueo (no interrumpe ni pierde nada).
   let recargada = false; const habiaVersion = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (recargada || !habiaVersion) return; recargada = true;
-    if (!S.clienta) location.reload(); else S.recargarAlVolver = true;
+    if (document.querySelector('.bloqueo') || !S.centro) location.reload(); else S.recargarAlBloquear = true;
   });
 }
+// Botón o gesto «atrás» de Android: cierra la cámara o no hace nada, pero no saca de la app.
+document.addEventListener('pointerdown', () => history.pushState({ app: 1 }, ''), { once: true });
+window.addEventListener('popstate', () => {
+  history.pushState({ app: 1 }, '');
+  const cam = document.querySelector('.camara [data-cam="cerrar"]');
+  if (cam) cam.click(); else if (S.centro && !document.querySelector('.bloqueo')) avisar('Para volver, usa la flecha ← de arriba');
+});
 if (navigator.storage?.persist) navigator.storage.persist();   // que el navegador no borre los datos por falta de espacio
 pantallaBloqueo();
 })();

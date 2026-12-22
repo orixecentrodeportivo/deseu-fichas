@@ -351,3 +351,10 @@ div[style*="text-align:center"] .franjas { margin-left: auto; margin-right: auto
 .fila-rot .mover { display: flex; gap: 6px; margin-top: 8px; }
 .fila-rot .mover button { width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--marino); background: #fff; font-size: 1rem; }
 .rejilla-montaje .celda img { object-fit: cover; }
+
+/* v0.8.29 · visor exactamente 3:4 en vertical y en horizontal: lo que se ve es lo que se guarda */
+.camara .visor { container-type: size; }
+.camara video, .camara .fantasma, .camara .guias { width: min(100cqw, 75cqh); height: min(100cqh, 133.333cqw); max-width: none; max-height: none; }
+.camara .cam-aviso { position: absolute; z-index: 2; max-width: 520px; padding: 22px 26px; border-radius: 16px; background: rgba(30,43,69,.95); color: #fff; text-align: center; }
+.camara .disparo:disabled { opacity: .35; }
+.pestanas .pto, #aviso { pointer-events: none; }
