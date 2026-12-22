@@ -338,6 +338,7 @@ async function pantallaInicio(filtro = '') {
       <button class="btn sec" data-a="nueva">+ Nueva (profesional)</button>
     </div>
     <div class="fila" style="margin-bottom:16px"><button class="btn sec" data-a="promociones">Promociones</button><button class="btn sec" data-a="copias">⚙️ Ajustes</button><button class="btn sec con-burbuja" data-a="recordatorios">Recordatorios${nRec ? `<span class="burbuja">${nRec}</span><span class="vh"> para hoy</span>` : ''}</button></div>
+    <div id="aviso-resenas"></div>
     ${avisoCopia}
     <div id="lista-clientas">${listaHtml(filtro)}</div>
     <div class="fila" style="margin-top:28px">
@@ -346,6 +347,7 @@ async function pantallaInicio(filtro = '') {
       <span style="color:var(--suave);font-size:.85rem">${todas.length} ficha${todas.length === 1 ? '' : 's'} · v${D.version}</span>
     </div>
   </main>`);
+  avisosInicio().catch(e => console.warn('Avisos:', e.message));
   const b = document.getElementById('buscar');
 b.oninput = () => { document.getElementById('lista-clientas').innerHTML = listaHtml(b.value); };   // solo cambia la lista: el campo no se toca
   $app.onclick = e => {
@@ -369,6 +371,7 @@ async function acciones(a) {
   if (a === 'nueva-clienta') { S.clienta = nuevaClienta(); return pantallaPreClienta(); }
   if (a === 'promociones') return pantallaPromos();
   if (a === 'recordatorios') return pantallaRecordatorios();
+  if (a === 'ir-resenas') { await pantallaRecordatorios(); document.getElementById('resenas')?.scrollIntoView({ block: 'start' }); return; }
   if (a === 'tarifas') return pantallaTarifas();
   if (a === 'copias') return pantallaCopias();
   if (a === 'mejora') return apuntarMejora();
@@ -2282,27 +2285,60 @@ async function calcularResenas() {
     .sort((a, b) => (a.pedida ? 1 : 0) - (b.pedida ? 1 : 0) || (a.permiso === 'no' ? 1 : 0) - (b.permiso === 'no' ? 1 : 0) || b.ult?.localeCompare(a.ult || '') || 0);
   return { lista, todas };
 }
-function itemResena(r) {
-  const tel = limpiarTel(r.c.telefono), k = esc(r.clave), puede = r.permiso !== 'no' && tel;
+const puedeWaResena = r => !r.cerrada && r.permiso !== 'no' && !!limpiarTel(r.c.telefono);
+function itemResena(r, enLista) {
+  const k = esc(r.clave), puede = puedeWaResena(r);
   const estado = r.cerrada === 'escrita' ? '✓✓ Ya escribió su reseña.' : r.cerrada ? 'Descartada: no quiere dejar reseña.' : r.pedida ? `✓ Pedida el ${fecha(r.pedida)}. Cuando veas su reseña en Google, marca ✓✓.`
     : r.nses ? `${r.nses} visita${r.nses > 1 ? 's' : ''} registrada${r.nses > 1 ? 's' : ''} · última el ${fecha(r.ult + 'T12:00:00')}.${r.yaPedida ? ` Ya se le pidió el ${fecha(r.yaPedida)}.` : ''}` : 'Sin visitas registradas.';
-  return `<li class="recor"><div style="flex:1"><b>${esc(r.c.nombre)} ${esc(r.c.apellidos)}</b> <span class="etiqueta">⭐ Reseña Google</span><br><span class="det">${estado}</span>
-      ${r.cerrada ? '' : r.permiso === 'no' ? '<br><span class="det" style="color:var(--profundo)">Dijo que no quiere mensajes: pídesela en persona.</span>' : !tel ? '<br><span class="det" style="color:var(--profundo)">Sin móvil válido: pídesela en persona.</span>'
+  return `<li class="recor">${enLista === true && !r.pedida && puede ? `<label class="check" style="min-height:0"><input type="checkbox" data-selres="${k}" ${S.selRes?.has(r.clave) ? 'checked' : ''}></label>` : ''}<div style="flex:1"><b>${esc(r.c.nombre)} ${esc(r.c.apellidos)}</b> <span class="etiqueta">⭐ Reseña Google</span><br><span class="det">${estado}</span>
+      ${r.cerrada ? '' : r.permiso === 'no' ? '<br><span class="det" style="color:var(--profundo)">Dijo que no quiere mensajes: pídesela en persona.</span>' : !puede ? '<br><span class="det" style="color:var(--profundo)">Sin móvil válido: pídesela en persona.</span>'
         : `<details class="ayuda"><summary>Ver el mensaje</summary><p style="white-space:pre-line;overflow-wrap:anywhere">${esc(mensajeResena(r))}</p></details>`}</div>
-    <div class="botones">${r.cerrada ? '' : `${puede ? `<button class="btn ${r.pedida ? 'sec' : 'coral'}" data-rec="wa" data-k="${k}">${r.pedida ? 'Enviar otra vez' : 'Pedir por WhatsApp'}</button>` : ''}
+    <div class="botones">${r.cerrada ? '' : `${puede ? `<button class="btn ${r.pedida ? 'sec' : ''}" data-rec="wa" data-k="${k}">${r.pedida ? 'Enviar otra vez' : 'WhatsApp'}</button>` : ''}
       ${r.pedida ? '' : `<button class="btn sec" data-rec="pedida" data-k="${k}">✓ Pedida en persona</button>`}
       <button class="btn ${r.pedida ? '' : 'sec'}" data-rec="escrita" data-k="${k}">✓✓ Ya la escribió</button>
       <button class="btn peligro" data-rec="noquiere" data-k="${k}">Descartar</button>`}</div></li>`;
 }
 const buscarResenas = (todas, q) => { const f = normal(q).trim(); if (f.length < 2) return '';
-  const l = todas.filter(r => coincideBusqueda(r.c, f)); return l.length ? `<ul class="lista-recor">${l.slice(0, 8).map(itemResena).join('')}</ul>${l.length > 8 ? `<p class="det">Hay ${l.length - 8} más: escribe también el apellido.</p>` : ''}` : '<p class="vacio">No hay nadie con ese nombre.</p>'; };
+  const l = todas.filter(r => coincideBusqueda(r.c, f)); return l.length ? `<ul class="lista-recor">${l.slice(0, 8).map(r => itemResena(r)).join('')}</ul>${l.length > 8 ? `<p class="det">Hay ${l.length - 8} más: escribe también el apellido.</p>` : ''}` : '<p class="vacio">No hay nadie con ese nombre.</p>'; };
+// Igual que los avisos de citas: se marcan todas y se envían en cadena, un toque por clienta.
 function seccionResenas(R) {
-  return `<section class="tarjeta" id="resenas"><h2>Pedir reseña en Google <em class="cur">(${R.lista.filter(r => !r.pedida).length})</em></h2>
-    <p class="det">Salen solas las clientas con ${centro().resenaSesion} visitas o más, durante los 8 días siguientes a su última visita. El mensaje ya lleva el enlace para escribir la reseña.</p>
-    ${R.lista.length ? `<ul class="lista-recor">${R.lista.map(itemResena).join('')}</ul>` : '<p class="vacio">Hoy no toca pedírsela a nadie.</p>'}
-    <label class="campo" style="margin-top:16px"><span>Pedírsela a otra clienta</span><input type="search" id="buscaresena" placeholder="Escribe su nombre, apellido o móvil" value="${esc(S.buscaResena || '')}"></label>
-    <div id="resresena">${buscarResenas(R.todas, S.buscaResena || '')}</div>
+  const toca = R.lista.filter(r => !r.pedida), pedidas = R.lista.filter(r => r.pedida), con = toca.filter(puedeWaResena);
+  const cola = (S.colaRes || []).filter(k => con.some(r => r.clave === k)), a = con.find(r => r.clave === cola[0]), total = S.colaResTotal || cola.length;
+  const sel = con.filter(r => S.selRes?.has(r.clave)).length;
+  return `<section class="tarjeta" id="resenas"><h2>Pedir reseña en Google <em class="cur">(${toca.length})</em></h2>
+    <p class="det">Salen solas a partir de la ${centro().resenaSesion}.ª visita, los 8 días siguientes a venir. El mensaje ya lleva el enlace.</p>
+    ${a ? `<div class="nota" style="background:#FFF4F2;border-color:var(--coral)"><b>Pidiendo reseñas · ${total - cola.length + 1} de ${total}</b><br>
+      <span class="det">Pulsa el botón, envía en WhatsApp y vuelve a la app: aparecerá la siguiente.</span>
+      <div class="fila" style="margin-top:10px"><button class="btn coral grande" data-rec="wa" data-k="${esc(a.clave)}">Abrir WhatsApp de ${esc(a.c.nombre.split(' ')[0])}</button>
+        <button class="btn sec" data-res="saltar">Saltar</button><button class="btn sec" data-res="parar">Parar</button></div></div>` : ''}
+    ${con.length ? `<div class="fila" style="margin:6px 0 4px"><button class="btn sec" data-res="todas">${sel === con.length ? 'Quitar selección' : 'Seleccionar todas'}</button><span class="espacio"></span>
+      ${sel ? `<button class="btn coral" data-res="enviar">Enviar ${sel} por WhatsApp</button>` : '<span class="det">Marca las que quieras enviar, o usa el botón de cada una.</span>'}</div>` : ''}
+    ${toca.length ? `<ul class="lista-recor">${toca.map(r => itemResena(r, true)).join('')}</ul>` : '<p class="vacio">Hoy no toca pedírsela a nadie más.</p>'}
+    ${pedidas.length ? `<details id="res-pedidas"><summary><b>Ya pedidas, a la espera de que la escriban (${pedidas.length})</b></summary><ul class="lista-recor">${pedidas.map(r => itemResena(r, true)).join('')}</ul></details>` : ''}
+    <details id="res-otra" ${S.buscaResena ? 'open' : ''}><summary><b>Pedírsela a otra clienta</b></summary>
+      <label class="campo" style="margin-top:10px"><span>Nombre, apellido o móvil</span><input type="search" id="buscaresena" value="${esc(S.buscaResena || '')}"></label>
+      <div id="resresena">${buscarResenas(R.todas, S.buscaResena || '')}</div></details>
     <p class="det">Se pide a todas por igual, sin regalos ni descuentos a cambio: son las normas de Google.</p></section>`;
+}
+function accionResenas(a, R) {
+  const con = R.lista.filter(r => !r.pedida && puedeWaResena(r)).map(r => r.clave); S.selRes ||= new Set();
+  if (a === 'todas') S.selRes = con.every(k => S.selRes.has(k)) ? new Set() : new Set(con);
+  if (a === 'enviar') { S.colaRes = con.filter(k => S.selRes.has(k)); S.colaResTotal = S.colaRes.length; S.selRes = new Set(); }
+  if (a === 'saltar') S.colaRes.shift();
+  if (a === 'parar') S.colaRes = [];
+  return pantallaRecordatorios();
+}
+// Aviso en la pantalla de inicio: recepción lo ve al abrir la app, sin entrar a buscar. Relee Bookitit por detrás si lo leído tiene más de 2 horas.
+async function pintarAvisosInicio() {
+  const n = (await calcularResenas()).lista.filter(r => !r.pedida && r.permiso !== 'no').length, total = await contarRecordatoriosHoy();
+  const el = document.getElementById('aviso-resenas'); if (S.pantalla !== 'inicio' || !el) return;
+  el.innerHTML = n ? `<div class="nota fila" style="margin-bottom:16px"><span style="flex:1"><b>⭐ ${n === 1 ? 'Hay 1 clienta' : `Hay ${n} clientas`} a quien pedir la reseña de Google.</b></span><button class="btn coral" data-a="ir-resenas">Ver y enviar</button></div>` : '';
+  const b = document.querySelector('.con-burbuja'); if (b) b.innerHTML = `Recordatorios${total ? `<span class="burbuja">${total}</span><span class="vh"> para hoy</span>` : ''}`;
+}
+async function avisosInicio() {
+  await pintarAvisosInicio();
+  const antes = (await DB.ajuste('citasBookitit'))?.fecha; await estadoCitas();
+  if ((await DB.ajuste('citasBookitit'))?.fecha !== antes) await pintarAvisosInicio();
 }
 // Reseña: agradecer de verdad, pedir algo pequeño y concreto (1 minuto), decir para qué sirve (que otras vecinas nos encuentren)
 // y quitarle el «no sé qué poner» con una pista. Sin regalos ni pedir estrellas: lo prohíben las normas de Google.
@@ -2361,13 +2397,16 @@ async function pantallaRecordatorios() {
   </main>`);
   if (S.pantalla === 'recordatorios') scrollTo(0, y0); S.pantalla = 'recordatorios';
   const br = document.getElementById('buscaresena'); br.oninput = () => { S.buscaResena = br.value; document.getElementById('resresena').innerHTML = buscarResenas(R.todas, br.value); };
-  $app.onchange = e => { const k = e.target.dataset?.selcita; if (!k) return; S.selCitas ||= new Set(); e.target.checked ? S.selCitas.add(k) : S.selCitas.delete(k); const y = scrollY; pantallaRecordatorios().then(() => scrollTo(0, y)); };
+  $app.onchange = e => { const kr = e.target.dataset?.selres; if (kr) { S.selRes ||= new Set(); e.target.checked ? S.selRes.add(kr) : S.selRes.delete(kr); return pantallaRecordatorios(); }
+    const k = e.target.dataset?.selcita; if (!k) return; S.selCitas ||= new Set(); e.target.checked ? S.selCitas.add(k) : S.selCitas.delete(k); const y = scrollY; pantallaRecordatorios().then(() => scrollTo(0, y)); };
   $app.onclick = async e => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.cita || t.dataset.agcita || ['actualizar-citas', 'citas-todas', 'citas-enviar', 'citas-saltar', 'citas-parar'].includes(t.dataset.a)) return accionCitas(t, CIT);
+    if (t.dataset.res) return accionResenas(t.dataset.res, R);
     if (t.dataset.a) return acciones(t.dataset.a);
     const r = lista.find(x => x.clave === t.dataset.k) || R.todas.find(x => x.clave === t.dataset.k); if (!r) return;
     const est = (await DB.ajuste('recordatorios')) || {};
+    if (r.tipo === 'resena') { S.colaRes = (S.colaRes || []).filter(k => k !== r.clave); S.selRes?.delete(r.clave); }
     if (t.dataset.rec === 'wa') {
       let tel = r.c.telefono.replace(/\D/g, ''); if (tel.length === 9) tel = '34' + tel;
       window.open(`https://wa.me/${tel}?text=${encodeURIComponent(mensajeRecordatorio(r))}`, '_blank');
@@ -2404,7 +2443,22 @@ async function descargarCitas() {
   for (const k of Object.keys(hist)) if (hist[k].fecha >= desde) delete hist[k];
   for (const x of j.citas || []) if (x.id && x.fecha && x.fecha < hoyD) hist[x.id] = { fecha: x.fecha, tel: limpiarTel(x.movil), nombre: x.nombre, clienteId: x.clienteId, agendaId: x.agendaId, servicio: x.servicio };
   await DB.fijar('visitasBk', hist);
+  traerHistorial(url, token).catch(e => console.warn('Historial:', e.message));      // por detrás: no retrasa los avisos
   return j;
+}
+// Una sola vez: visitas del último año, para que las clientas de siempre cuenten desde el primer día. Necesita el programa de Google v6;
+// con el v5 responde con un error, no pasa nada y se vuelve a probar al día siguiente. Solo se guardan las de las agendas de De Seu.
+async function traerHistorial(url, token) {
+  const agendas = (await DB.ajuste('agendasCitas')) || [], h = (await DB.ajuste('historialBk')) || {}, firmaAg = [...agendas].sort().join(',');
+  if (h.ok && h.agendas === firmaAg) return;
+  if (!h.ok && h.intento && Date.now() - Date.parse(h.intento) < 20 * 3600e3) return;
+  await DB.fijar('historialBk', { intento: new Date().toISOString() });
+  const r = await fetch(url, { method: 'POST', body: JSON.stringify({ token, accion: 'historial', agendas }) }), j = await r.json();
+  if (!j.ok || !Array.isArray(j.visitas)) return;
+  const hist = (await DB.ajuste('visitasBk')) || {}, hoyD = hoy();
+  for (const x of j.visitas) if (x.id && x.fecha && x.fecha < hoyD && !hist[x.id]) hist[x.id] = { fecha: x.fecha, tel: limpiarTel(x.movil), nombre: x.nombre, clienteId: x.clienteId, agendaId: x.agendaId, servicio: x.servicio };
+  await DB.fijar('visitasBk', hist); await DB.fijar('historialBk', { ok: new Date().toISOString(), agendas: firmaAg });
+  if (S.pantalla === 'inicio') await pintarAvisosInicio();
 }
 async function estadoCitas() {
   let cache = await DB.ajuste('citasBookitit'), error = '';
