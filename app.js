@@ -1562,7 +1562,7 @@ async function clave(pass, sal) {
 // Copia DESEU2: [largo de la ficha en JSON (4 bytes)][JSON][fotos una detrás de otra], todo cifrado junto. Las fotos van sin convertir a texto (cabe mucho más).
 async function crearCopia(p) {
   const clientas = await DB.todas('clientas'), sesiones = await DB.todas('sesiones'), presupuestos = await DB.todas('presupuestos'), crudas = await DB.todas('fotos');
-  const ajustes = {}; for (const k of ['tarifas', 'recordatorios', 'promociones', 'contadorPresu', 'agendasCitas', 'avisosCitas']) ajustes[k] = await DB.ajuste(k);
+  const ajustes = {}; for (const k of ['tarifas', 'recordatorios', 'promociones', 'contadorPresu', 'agendasCitas', 'avisosCitas', 'visitasBk']) ajustes[k] = await DB.ajuste(k);
   const bufs = [], fotos = [];
   for (const { blob, ...f } of crudas) { if (!blob) continue; const b = new Uint8Array(await blob.arrayBuffer()); bufs.push(b); fotos.push({ ...f, tipo: blob.type, largo: b.length }); }
   const meta = new TextEncoder().encode(JSON.stringify({ app: 'deseu-fichas', version: D.version, centro: S.centro, fecha: new Date().toISOString(), clientas, sesiones, presupuestos, fotos, mejoras: (await DB.ajuste('mejoras')) || [], ajustes }));
@@ -2207,19 +2207,6 @@ async function calcularRecordatorios() {
   const out = [], sinPermiso = new Set();
   for (const c of clientas) {
     const suyas = sesiones.filter(s => s.clientaId === c.id).sort((a, b) => a.fecha.localeCompare(b.fecha));
-    // Reseña en Google (desde la sesión número N, contando todos los servicios, sin pruebas de parche).
-    // Sale al día siguiente de cada sesión y dura 7 días. ✓ = pedida (se envió el mensaje) · ✓✓ = Rebe ha visto que la escribió: ya no sale nunca más.
-    // Sin ✓✓, a los 7 días se borra y vuelve a salir tras su siguiente sesión.
-    const NR = centro().resenaSesion, reales = suyas.filter(s => s.datos?.parcheo !== 'si');
-    if (centro().resenas && NR && reales.length >= NR && !estado[c.id + '|resena|escrita']) {
-      const ult = reales.at(-1), clave = `${c.id}|resena|${ult.id}`, st = estado[clave];
-      if (hoyIso <= masDias(ult.fecha, 8)) {
-        if (!c.consent?.comunicaciones) sinPermiso.add(c.id);
-        const yaPedida = Object.entries(estado).some(([k, v]) => k.startsWith(c.id + '|resena|') && k !== clave && v.estado === 'pedida');
-        out.push({ clave, c, servicio: ult.servicio, zona: '', tipo: 'resena', vence: masDias(ult.fecha, 1), permiso: !!c.consent?.comunicaciones, pedida: st?.fecha, nses: reales.length, yaPedida,
-          texto: st ? `✓ Pedida el ${fecha(st.fecha)}. Cuando veas su reseña en Google, marca ✓✓.` : `Lleva ${reales.length} sesiones. Pídele una reseña en Google (por WhatsApp o en persona).`, ev: 'Se pide a todas igual, sin regalos ni descuentos a cambio: lo que permiten las normas de Google. Si no se marca ✓✓ en 7 días, se borra y vuelve a salir tras su siguiente sesión.' });
-      }
-    }
     const grupos = {};
     for (const s of suyas) { const k = s.servicio + (s.servicio === 'laser' ? '|' + (s.datos.zona || '') : ''); (grupos[k] ||= []).push(s); }
     for (const [k, lista] of Object.entries(grupos)) {
@@ -2258,6 +2245,65 @@ async function calcularRecordatorios() {
   out.sort((a, b) => a.vence.localeCompare(b.vence));
   return { lista: out, hoy: hoyIso, sinPermiso: sinPermiso.size };
 }
+// ---------- Reseñas de Google (v0.8.30) ----------
+// Visitas de cada clienta = sesiones guardadas en la app + citas ya pasadas de Bookitit (un día cuenta una vez). Desde la visita número N se le pide,
+// del día siguiente a 8 días después de su última visita. ✓ pedida · ✓✓ escrita o descartada: no vuelve a salir. Además se le puede pedir a cualquiera a mano.
+async function visitasPorClienta(clientas, sesiones) {
+  const hist = Object.values((await DB.ajuste('visitasBk')) || {}), agendas = (await DB.ajuste('agendasCitas')) || [], hoyD = hoy(), m = new Map(clientas.map(c => [c.id, new Map()]));
+  for (const s of sesiones) if (s.datos?.parcheo !== 'si') m.get(s.clientaId)?.set(s.fecha.slice(0, 10), { servicio: s.servicio, app: true });
+  const porBk = new Map(), porTel = new Map(), porNombre = new Map();
+  for (const c of clientas) {
+    if (c.bookititId) porBk.set(c.bookititId, c);
+    const t = limpiarTel(c.telefono); if (t) porTel.set(t, [...(porTel.get(t) || []), c]);
+    porNombre.set(palabras(`${c.nombre} ${c.apellidos}`).join(' '), c);
+  }
+  for (const v of hist) {
+    if (v.fecha >= hoyD || (agendas.length && !agendas.includes(v.agendaId))) continue;
+    // Con el mismo móvil puede haber madre e hija: además tiene que cuadrar el nombre.
+    const c = porBk.get(v.clienteId) || (porTel.get(v.tel) || []).find(x => mismaPersona(`${x.nombre} ${x.apellidos}`, v.nombre) || mismoApellido(x.apellidos, v.nombre)) || porNombre.get(palabras(v.nombre).join(' '));
+    const d = c && m.get(c.id); if (d && !d.has(v.fecha)) d.set(v.fecha, { servicio: servicioDeBk(v.servicio) });
+  }
+  return m;
+}
+// Permiso: si firmó y dijo que no, nunca se le escribe. Si aún no se le ha preguntado, se puede, y el mensaje lleva cómo decir que no.
+const permisoResena = c => c.consent?.comunicaciones ? 'si' : c.firma || c.promos?.baja ? 'no' : 'sinpreguntar';
+function datosResena(c, visitas, estado) {
+  const dias = [...(visitas.get(c.id) || new Map()).entries()].sort((a, b) => a[0].localeCompare(b[0])), ult = dias.at(-1);
+  const pedidas = Object.entries(estado).filter(([k, v]) => k.startsWith(c.id + '|resena|') && v.estado === 'pedida').map(([, v]) => v.fecha).sort(), upe = pedidas.at(-1);
+  const pedida = upe && Date.now() - Date.parse(upe) < 8 * 864e5 && (!ult || upe.slice(0, 10) > ult[0] || upe.slice(0, 10) === hoy()) ? upe : null;
+  return { clave: `${c.id}|resena|${hoy()}`, c, tipo: 'resena', servicio: ult?.[1].servicio || '', nses: dias.length, exacto: !c.importada && dias.every(d => d[1].app), ult: ult?.[0],
+    pedida, yaPedida: !pedida && upe || null, permiso: permisoResena(c), cerrada: estado[c.id + '|resena|escrita']?.estado };
+}
+async function calcularResenas() {
+  const [clientas, sesiones] = await Promise.all([DB.todas('clientas'), DB.todas('sesiones')]), estado = (await DB.ajuste('recordatorios')) || {};
+  if (!centro().resenas) return { lista: [], todas: [] };
+  const v = await visitasPorClienta(clientas, sesiones), todas = clientas.map(c => datosResena(c, v, estado)), hoyD = hoy(), desde = masDias(hoyD, -8).slice(0, 10);
+  const lista = todas.filter(r => !r.cerrada && (r.pedida || (r.nses >= centro().resenaSesion && r.ult < hoyD && r.ult >= desde)))
+    .sort((a, b) => (a.pedida ? 1 : 0) - (b.pedida ? 1 : 0) || (a.permiso === 'no' ? 1 : 0) - (b.permiso === 'no' ? 1 : 0) || b.ult?.localeCompare(a.ult || '') || 0);
+  return { lista, todas };
+}
+function itemResena(r) {
+  const tel = limpiarTel(r.c.telefono), k = esc(r.clave), puede = r.permiso !== 'no' && tel;
+  const estado = r.cerrada === 'escrita' ? '✓✓ Ya escribió su reseña.' : r.cerrada ? 'Descartada: no quiere dejar reseña.' : r.pedida ? `✓ Pedida el ${fecha(r.pedida)}. Cuando veas su reseña en Google, marca ✓✓.`
+    : r.nses ? `${r.nses} visita${r.nses > 1 ? 's' : ''} registrada${r.nses > 1 ? 's' : ''} · última el ${fecha(r.ult + 'T12:00:00')}.${r.yaPedida ? ` Ya se le pidió el ${fecha(r.yaPedida)}.` : ''}` : 'Sin visitas registradas.';
+  return `<li class="recor"><div style="flex:1"><b>${esc(r.c.nombre)} ${esc(r.c.apellidos)}</b> <span class="etiqueta">⭐ Reseña Google</span><br><span class="det">${estado}</span>
+      ${r.cerrada ? '' : r.permiso === 'no' ? '<br><span class="det" style="color:var(--profundo)">Dijo que no quiere mensajes: pídesela en persona.</span>' : !tel ? '<br><span class="det" style="color:var(--profundo)">Sin móvil válido: pídesela en persona.</span>'
+        : `<details class="ayuda"><summary>Ver el mensaje</summary><p style="white-space:pre-line;overflow-wrap:anywhere">${esc(mensajeResena(r))}</p></details>`}</div>
+    <div class="botones">${r.cerrada ? '' : `${puede ? `<button class="btn ${r.pedida ? 'sec' : 'coral'}" data-rec="wa" data-k="${k}">${r.pedida ? 'Enviar otra vez' : 'Pedir por WhatsApp'}</button>` : ''}
+      ${r.pedida ? '' : `<button class="btn sec" data-rec="pedida" data-k="${k}">✓ Pedida en persona</button>`}
+      <button class="btn ${r.pedida ? '' : 'sec'}" data-rec="escrita" data-k="${k}">✓✓ Ya la escribió</button>
+      <button class="btn peligro" data-rec="noquiere" data-k="${k}">Descartar</button>`}</div></li>`;
+}
+const buscarResenas = (todas, q) => { const f = normal(q).trim(); if (f.length < 2) return '';
+  const l = todas.filter(r => coincideBusqueda(r.c, f)); return l.length ? `<ul class="lista-recor">${l.slice(0, 8).map(itemResena).join('')}</ul>${l.length > 8 ? `<p class="det">Hay ${l.length - 8} más: escribe también el apellido.</p>` : ''}` : '<p class="vacio">No hay nadie con ese nombre.</p>'; };
+function seccionResenas(R) {
+  return `<section class="tarjeta" id="resenas"><h2>Pedir reseña en Google <em class="cur">(${R.lista.filter(r => !r.pedida).length})</em></h2>
+    <p class="det">Salen solas las clientas con ${centro().resenaSesion} visitas o más, durante los 8 días siguientes a su última visita. El mensaje ya lleva el enlace para escribir la reseña.</p>
+    ${R.lista.length ? `<ul class="lista-recor">${R.lista.map(itemResena).join('')}</ul>` : '<p class="vacio">Hoy no toca pedírsela a nadie.</p>'}
+    <label class="campo" style="margin-top:16px"><span>Pedírsela a otra clienta</span><input type="search" id="buscaresena" placeholder="Escribe su nombre, apellido o móvil" value="${esc(S.buscaResena || '')}"></label>
+    <div id="resresena">${buscarResenas(R.todas, S.buscaResena || '')}</div>
+    <p class="det">Se pide a todas por igual, sin regalos ni descuentos a cambio: son las normas de Google.</p></section>`;
+}
 // Reseña: agradecer de verdad, pedir algo pequeño y concreto (1 minuto), decir para qué sirve (que otras vecinas nos encuentren)
 // y quitarle el «no sé qué poner» con una pista. Sin regalos ni pedir estrellas: lo prohíben las normas de Google.
 const SERV_CON_ARTICULO = { valoracion: 'la valoración', higiene: 'la higiene facial', hidratacion: 'la hidratación facial', rf_facial: 'la diatermia facial',
@@ -2266,10 +2312,14 @@ const SERV_CON_ARTICULO = { valoracion: 'la valoración', higiene: 'la higiene f
 function mensajeResena(r) {
   // Tras 3 sesiones ya se conocen: escribe la profesional que la atiende, en primera persona, con «tú» y pocos emojis.
   const n = r.c.nombre.split(' ')[0], sv = SERV_CON_ARTICULO[r.servicio] || 'el tratamiento', link = centro().resenas;
+  const cuando = r.yaPedida && Date.now() - Date.parse(r.yaPedida) < 14 * 864e5 ? 'El otro día' : 'Hace unas semanas';
+  // El número de sesiones solo se dice si es seguro (las clientas de antes de la app tienen más de las que constan).
+  const gracias = r.exacto && r.nses >= 3 ? `Ya son ${r.nses} sesiones contigo y quería darte las gracias por tu confianza; da gusto verte cada vez.` : 'Quería darte las gracias por tu confianza; da gusto verte cada vez.';
+  const baja = r.permiso === 'sinpreguntar' ? '\n\nSi prefieres no recibir mensajes como este, dímelo y listo.' : '';
   const quien = (r.c.revision?.por || D.profesionalPorDefecto || '').trim().split(' ')[0];
   const soy = quien ? `Soy ${quien}, de De Seu.` : 'Te escribimos desde De Seu.', firma = quien || 'El equipo de De Seu';
-  if (r.yaPedida) return `Hola, ${n} 😊\n\n${soy} Me alegró mucho verte de nuevo.\n\nHace unas semanas te pedí una reseña en Google; sé que con el día a día se olvida, así que te dejo el enlace por aquí por si te apetece:\n\n👉 ${link}\n\nCon un par de líneas sobre cómo te va con ${sv} es suficiente.\n\n¡Gracias! 💛\n${firma}`;
-  return `Hola, ${n} 😊\n\n${soy} Ya son ${r.nses} sesiones contigo y quería darte las gracias por tu confianza; da gusto verte cada vez.\n\nTe quería pedir un pequeño favor: ¿me dejarías una reseña en Google? Es un minuto y a un centro pequeño como el nuestro le ayuda muchísimo a que nos conozca más gente del barrio.\n\nPuedes contar, con tus palabras, qué tal te está yendo con ${sv}.\n\n👉 ${link}\n\nMuchas gracias, de verdad 💛\n${firma}`;
+  if (r.yaPedida) return `Hola, ${n} 😊\n\n${soy} Me alegró mucho verte de nuevo.\n\n${cuando} te pedí una reseña en Google; sé que con el día a día se olvida, así que te dejo el enlace por aquí por si te apetece:\n\n👉 ${link}\n\nCon un par de líneas sobre cómo te va con ${sv} es suficiente.\n\n¡Gracias! 💛\n${firma}${baja}`;
+  return `Hola, ${n} 😊\n\n${soy} ${gracias}\n\nTe quería pedir un pequeño favor: ¿me dejarías una reseña en Google? Es un minuto y a un centro pequeño como el nuestro le ayuda muchísimo a que nos conozca más gente del barrio.\n\nPuedes contar, con tus palabras, qué tal te está yendo con ${sv}.\n\n👉 ${link}\n\nMuchas gracias, de verdad 💛\n${firma}${baja}`;
 }
 function mensajeRecordatorio(r) {
   if (r.tipo === 'resena') return mensajeResena(r);
@@ -2282,28 +2332,27 @@ async function contarRecordatoriosHoy() {
   const { lista } = await calcularRecordatorios(), h = new Date().toISOString();
   const cache = await DB.ajuste('citasBookitit');
   const citas = cache ? avisosCitas(cache.citas, await DB.todas('clientas'), (await DB.ajuste('avisosCitas')) || {}, (await DB.ajuste('agendasCitas')) || []).length : 0;
-  return lista.filter(r => r.vence <= h && r.permiso && !r.pedida).length + citas;
+  const res = (await calcularResenas()).lista.filter(r => !r.pedida && r.permiso !== 'no').length;
+  return lista.filter(r => r.vence <= h && r.permiso).length + citas + res;
 }
 async function pantallaRecordatorios() {
   const { lista, sinPermiso } = await calcularRecordatorios(), h = new Date().toISOString(), en14 = masDias(h, 14);
   const item = r => `<li class="recor ${r.permiso ? '' : 'sinpermiso'}"><div style="flex:1"><b>${esc(r.c.nombre)} ${esc(r.c.apellidos)}</b> · ${esc(nomServ(r.servicio))}${r.zona ? ' · ' + esc(r.zona) : ''}
-      <span class="etiqueta">${r.tipo === 'seguir' ? 'Siguiente sesión' : r.tipo === 'resena' ? '⭐ Reseña Google' : 'Mantenimiento'}</span><br>
+      <span class="etiqueta">${r.tipo === 'seguir' ? 'Siguiente sesión' : 'Mantenimiento'}</span><br>
       <span class="det">${esc(r.texto)} Recordar: ${fecha(r.vence)}.</span>
       <details class="ayuda"><summary>¿De dónde sale?</summary><p>${esc(r.ev)}</p></details>
       ${r.permiso ? '' : '<span class="det" style="color:var(--profundo)">Sin permiso para escribirle: díselo en persona cuando venga.</span>'}</div>
-    <div class="botones">${r.tipo === 'resena' ? `${!r.pedida && r.permiso && r.c.telefono ? `<button class="btn" data-rec="wa" data-k="${esc(r.clave)}">✓ Enviar WhatsApp</button>` : ''}
-      ${!r.pedida ? `<button class="btn sec" data-rec="pedida" data-k="${esc(r.clave)}">✓ Pedida en persona</button>` : ''}
-      <button class="btn ${r.pedida ? '' : 'sec'}" data-rec="escrita" data-k="${esc(r.clave)}">✓✓ Ya la escribió</button>
-      <button class="btn peligro" data-rec="noquiere" data-k="${esc(r.clave)}">Descartar</button></div></li>` : `${r.permiso && r.c.telefono ? `<button class="btn" data-rec="wa" data-k="${esc(r.clave)}">WhatsApp</button>` : ''}
+    <div class="botones">${r.permiso && r.c.telefono ? `<button class="btn" data-rec="wa" data-k="${esc(r.clave)}">WhatsApp</button>` : ''}
       ${r.permiso && correoValido(r.c.email) ? `<button class="btn sec" data-rec="mail" data-k="${esc(r.clave)}">Correo</button>` : ''}
       <button class="btn sec" data-rec="hecho" data-k="${esc(r.clave)}">Hecho</button>
       <button class="btn sec" data-rec="pos" data-k="${esc(r.clave)}">+7 días</button>
-      <button class="btn peligro" data-rec="desc" data-k="${esc(r.clave)}">Descartar</button></div></li>`}`;
+      <button class="btn peligro" data-rec="desc" data-k="${esc(r.clave)}">Descartar</button></div></li>`;
   const ya = lista.filter(r => r.vence <= h), pronto = lista.filter(r => r.vence > h && r.vence <= en14), luego = lista.filter(r => r.vence > en14);
-  const CIT = await estadoCitas();
+  const CIT = await estadoCitas(), R = await calcularResenas();      // después de leer las citas: usa las visitas de Bookitit
   const y0 = scrollY;
   pintar(`${barra('Recordatorios', 'inicio')}<main>
     ${seccionCitas(CIT)}
+    ${seccionResenas(R)}
     <h2 style="margin:22px 0 10px">Pedir cita <em class="cur">(tratamientos)</em></h2>
     <section class="tarjeta"><h2>Para hoy o atrasados (${ya.length})</h2>${ya.length ? `<ul class="lista-recor">${ya.map(item).join('')}</ul>` : '<p class="vacio">Nada pendiente hoy.</p>'}</section>
     <section class="tarjeta"><h2>Próximos 14 días (${pronto.length})</h2>${pronto.length ? `<ul class="lista-recor">${pronto.map(item).join('')}</ul>` : '<p class="vacio">Nada.</p>'}</section>
@@ -2311,12 +2360,13 @@ async function pantallaRecordatorios() {
     <p style="color:var(--suave);font-size:.9rem">Los recordatorios salen solos de las sesiones guardadas y de los bonos aceptados. Solo se escribe a quien dio permiso en el consentimiento${sinPermiso ? ` (${sinPermiso} clienta${sinPermiso > 1 ? 's' : ''} sin permiso)` : ''}. Los mensajes no mencionan nada de salud.</p>
   </main>`);
   if (S.pantalla === 'recordatorios') scrollTo(0, y0); S.pantalla = 'recordatorios';
+  const br = document.getElementById('buscaresena'); br.oninput = () => { S.buscaResena = br.value; document.getElementById('resresena').innerHTML = buscarResenas(R.todas, br.value); };
   $app.onchange = e => { const k = e.target.dataset?.selcita; if (!k) return; S.selCitas ||= new Set(); e.target.checked ? S.selCitas.add(k) : S.selCitas.delete(k); const y = scrollY; pantallaRecordatorios().then(() => scrollTo(0, y)); };
   $app.onclick = async e => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.cita || t.dataset.agcita || ['actualizar-citas', 'citas-todas', 'citas-enviar', 'citas-saltar', 'citas-parar'].includes(t.dataset.a)) return accionCitas(t, CIT);
     if (t.dataset.a) return acciones(t.dataset.a);
-    const r = lista.find(x => x.clave === t.dataset.k); if (!r) return;
+    const r = lista.find(x => x.clave === t.dataset.k) || R.todas.find(x => x.clave === t.dataset.k); if (!r) return;
     const est = (await DB.ajuste('recordatorios')) || {};
     if (t.dataset.rec === 'wa') {
       let tel = r.c.telefono.replace(/\D/g, ''); if (tel.length === 9) tel = '34' + tel;
@@ -2324,7 +2374,7 @@ async function pantallaRecordatorios() {
       est[r.clave] = { estado: r.tipo === 'resena' ? 'pedida' : 'hecho', fecha: new Date().toISOString(), via: 'WhatsApp' };
     }
     if (t.dataset.rec === 'mail') {
-      location.href = `mailto:${encodeURIComponent(r.c.email)}?subject=${encodeURIComponent(r.tipo === 'resena' ? `${r.c.nombre.split(' ')[0]}, un pequeño favor` : 'Tu próxima sesión en De Seu')}&body=${encodeURIComponent(mensajeRecordatorio(r))}`;
+      location.href = `mailto:${encodeURIComponent(r.c.email)}?subject=${encodeURIComponent('Tu próxima sesión en De Seu')}&body=${encodeURIComponent(mensajeRecordatorio(r))}`;
       est[r.clave] = { estado: 'hecho', fecha: new Date().toISOString(), via: 'correo' };
     }
     if (t.dataset.rec === 'pedida') est[r.clave] = { estado: 'pedida', fecha: new Date().toISOString(), via: 'en persona' };
@@ -2349,6 +2399,11 @@ async function descargarCitas() {
   const j = await r.json();
   if (!j.ok) throw new Error(j.error === 'clave' ? 'La «Clave secreta» de Ajustes no es igual que la CLAVE del programa de Google (revisa mayúsculas y espacios)' : (j.error || 'No se pudo leer Bookitit'));
   await DB.fijar('citasBookitit', { fecha: j.fecha, citas: j.citas || [] });
+  // Bookitit solo da los últimos 60 días: las visitas pasadas se van acumulando aquí. Lo que se borró o movió en Bookitit dentro de ese plazo, se quita.
+  const hist = (await DB.ajuste('visitasBk')) || {}, hoyD = hoy(), desde = masDias(hoyD, -59).slice(0, 10);
+  for (const k of Object.keys(hist)) if (hist[k].fecha >= desde) delete hist[k];
+  for (const x of j.citas || []) if (x.id && x.fecha && x.fecha < hoyD) hist[x.id] = { fecha: x.fecha, tel: limpiarTel(x.movil), nombre: x.nombre, clienteId: x.clienteId, agendaId: x.agendaId, servicio: x.servicio };
+  await DB.fijar('visitasBk', hist);
   return j;
 }
 async function estadoCitas() {

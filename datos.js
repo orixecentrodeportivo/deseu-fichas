@@ -8,13 +8,13 @@ const CIRC = ['preso', 'madero', 'masaje', 'rf_corporal'], OJOS = ['pestanas', '
 const TODOS = '*';
 
 window.DATOS = {
-  version: '0.8.29',
+  version: '0.8.30',
   profesionalPorDefecto: 'Andrea',             // sale ya escrito en la revisión del cuestionario (se puede cambiar)
   centros: {
     deseu: {
       nombre: 'De Seu', sub: 'by Orixe Benestar', direccion: 'Rúa do Grove 2 · Coia · Vigo', whatsapp: '34746075962',
       // Reseñas: enlace directo a «Escribir una reseña» de la ficha de Google (place_id de De Seu). Se pide tras la sesión número `resenaSesion`.
-      resenas: 'https://search.google.com/local/writereview?placeid=ChIJUfdS1J9jLw0Rs7Zgm4uZunE', resenaSesion: 3,
+      resenas: 'https://search.google.com/local/writereview?placeid=ChIJUfdS1J9jLw0Rs7Zgm4uZunE', resenaSesion: 4,
       servicios: ['valoracion', 'higiene', 'hidratacion', 'rf_facial', 'rf_corporal', 'laser', 'cejas', 'pestanas', 'craneal', 'madero', 'preso', 'masaje'],
       // Fotos de seguimiento (v0.8.7): cada zona pide SOLO las vistas que sirven para valorar ese tratamiento.
       // vistas = ids de D.vistasCat, en el orden del montaje · servicios = para qué tratamientos se recomienda (salen primero)
